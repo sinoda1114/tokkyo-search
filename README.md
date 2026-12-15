@@ -49,4 +49,4 @@ npm run db:studio           # Drizzle Studio
 
 ## 開発運用
 
-worktree運用・2段ゲート（`/ai-review` → commit → `/security-review`）・PRベース開発・GitHub正本は `AGENTS.md` / `notes/` を参照。
+worktree運用・PRベース開発・GitHub正本・開発の進め方（pstack）は `AGENTS.md` / `notes/` を参照。
