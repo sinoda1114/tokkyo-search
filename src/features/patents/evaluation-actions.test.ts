@@ -103,6 +103,42 @@ describe("ratePatent", () => {
     expect(rows[0].comment).toBe("更新後コメント");
   });
 
+  it("commentを省略した評価の変更では、保存済みのコメントを残す", async () => {
+    await seedCaseAndPatent("case-keep", "patent-keep");
+    await ratePatent({
+      caseId: "case-keep",
+      patentId: "patent-keep",
+      status: "reference",
+      comment: "大事なコメント",
+    });
+
+    await ratePatent({ caseId: "case-keep", patentId: "patent-keep", status: "important" });
+
+    const evaluation = await findEvaluation("case-keep", "patent-keep");
+    expect(evaluation?.status).toBe("important");
+    expect(evaluation?.comment).toBe("大事なコメント");
+  });
+
+  it("commentに空文字を渡すと、保存済みのコメントを消す", async () => {
+    await seedCaseAndPatent("case-clear", "patent-clear");
+    await ratePatent({
+      caseId: "case-clear",
+      patentId: "patent-clear",
+      status: "important",
+      comment: "消すコメント",
+    });
+
+    await ratePatent({
+      caseId: "case-clear",
+      patentId: "patent-clear",
+      status: "important",
+      comment: "",
+    });
+
+    const evaluation = await findEvaluation("case-clear", "patent-clear");
+    expect(evaluation?.comment).toBeNull();
+  });
+
   it("excludedからimportantへ変更した場合exclusionReasonがクリアされる", async () => {
     await seedCaseAndPatent("case-5", "patent-5");
     await ratePatent({
