@@ -8,6 +8,8 @@
  * - claims_ja（請求項全文）は検索結果のSELECT列に含めない（スキャンコスト最小化）。
  */
 
+import { normalizeForMatch } from "./normalize-text";
+
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 /** BigQueryのプロジェクトID/データセットIDとして妥当な文字のみ許容する（識別子インジェクション対策）。 */
@@ -88,10 +90,9 @@ function escapeRegexLiteral(term: string): string {
   return term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** グループ内の語をトリム・空文字除去したうえで正規表現のORパターンへ変換する。 */
+/** グループ内の語を、表記をそろえて重複を除いたうえで正規表現のORパターンへ変換する。 */
 function buildGroupPattern(group: string[]): string {
-  const normalized = group.map((term) => term.trim()).filter((term) => term.length > 0);
-  const escaped = normalized.map(escapeRegexLiteral);
+  const escaped = Array.from(new Set(group.map(normalizeForMatch)), escapeRegexLiteral);
   return escaped.length === 1 ? escaped[0] : `(${escaped.join("|")})`;
 }
 
@@ -128,28 +129,24 @@ export function buildSearchQuery(
     throw new Error("termGroups は1件以上、各グループに1件以上の検索語を指定してください");
   }
   const groupPatterns = normalizedGroups.map(buildGroupPattern);
-  const searchClaims = conditions.searchClaims ?? false;
+  const searchColumns = ["title_ja", "abstract_ja"];
+  if (conditions.searchClaims) {
+    searchColumns.push("claims_ja");
+  }
 
   const params: Record<string, unknown> = {
     dateFrom: conditions.dateFrom,
     dateTo: conditions.dateTo,
-    searchClaims,
   };
   groupPatterns.forEach((pattern, index) => {
     params[`pattern${index}`] = pattern;
   });
 
-  // グループ間はAND、グループ内（同一 @patternN）はOR。1グループのみのときは
-  // 従来の単純なOR検索（`buildTermsPattern`相当）と同じ挙動になる。
   const groupClauses = groupPatterns.map((_, index) => {
-    const paramName = `pattern${index}`;
-    return [
-      "(",
-      `REGEXP_CONTAINS(title_ja, @${paramName})`,
-      ` OR REGEXP_CONTAINS(abstract_ja, @${paramName})`,
-      ` OR (@searchClaims AND REGEXP_CONTAINS(claims_ja, @${paramName}))`,
-      ")",
-    ].join("");
+    const matches = searchColumns.map(
+      (column) => `REGEXP_CONTAINS(NORMALIZE_AND_CASEFOLD(${column}, NFKC), @pattern${index})`,
+    );
+    return `(${matches.join(" OR ")})`;
   });
 
   const whereClauses = [
@@ -159,12 +156,12 @@ export function buildSearchQuery(
   ];
 
   if (conditions.assignee && conditions.assignee.trim() !== "") {
-    params.assignee = conditions.assignee.trim();
-    whereClauses.push("EXISTS (SELECT 1 FROM UNNEST(assignees) AS a WHERE STRPOS(a, @assignee) > 0)");
+    params.assignee = normalizeForMatch(conditions.assignee.trim());
+    whereClauses.push("EXISTS (SELECT 1 FROM UNNEST(assignees) AS a WHERE STRPOS(NORMALIZE_AND_CASEFOLD(a, NFKC), @assignee) > 0)");
   }
 
   if (conditions.ipcPrefix && conditions.ipcPrefix.trim() !== "") {
-    params.ipcPrefix = conditions.ipcPrefix.trim();
+    params.ipcPrefix = conditions.ipcPrefix.trim().normalize("NFKC").toUpperCase();
     whereClauses.push("EXISTS (SELECT 1 FROM UNNEST(ipc_codes) AS c WHERE STARTS_WITH(c, @ipcPrefix))");
   }
 

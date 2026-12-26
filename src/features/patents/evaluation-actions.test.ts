@@ -247,3 +247,17 @@ describe("saveEvaluationComment", () => {
     expect(await findEvaluation("case-c4", "patent-c4")).toBeUndefined();
   });
 });
+
+it("評価とコメントの保存で、案件の更新日時が進む", async () => {
+  const old = new Date("2020-01-01T00:00:00Z");
+  await seedCaseAndPatent("case-u", "patent-u");
+  const readUpdatedAt = async () => (await db.select().from(cases))[0].updatedAt.getTime();
+
+  await db.update(cases).set({ updatedAt: old });
+  await ratePatent({ caseId: "case-u", patentId: "patent-u", status: "important" });
+  expect(await readUpdatedAt()).toBeGreaterThan(old.getTime());
+
+  await db.update(cases).set({ updatedAt: old });
+  await saveEvaluationComment({ caseId: "case-u", patentId: "patent-u", comment: "メモ" });
+  expect(await readUpdatedAt()).toBeGreaterThan(old.getTime());
+});

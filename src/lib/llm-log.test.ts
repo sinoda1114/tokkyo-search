@@ -9,14 +9,26 @@ vi.mock("@/db/client", async () => {
 import { logLlmCall } from "@/lib/llm-log";
 import { db } from "@/db/client";
 import { clearTestDb } from "@/db/test-utils";
-import { llmLogs } from "@/db/schema";
+import { cases, llmLogs } from "@/db/schema";
 
 beforeEach(async () => {
   await clearTestDb(db);
 });
 
 describe("logLlmCall", () => {
+  it("応答を待つ間に案件が削除されていたら、ログを残さない", async () => {
+    await logLlmCall({
+      kind: "expansion",
+      caseId: "deleted-case",
+      requestPayload: "リクエスト本文",
+      model: "gemini-2.5-flash-lite",
+    });
+
+    expect(await db.select().from(llmLogs)).toEqual([]);
+  });
+
   it("expansion呼び出しの内容をllm_logsに保存する", async () => {
+    await db.insert(cases).values({ id: "case-1", name: "テスト案件" });
     await logLlmCall({
       kind: "expansion",
       caseId: "case-1",

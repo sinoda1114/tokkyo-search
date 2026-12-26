@@ -96,7 +96,7 @@ describe("analysisResultSchema", () => {
     expect(result.success).toBe(false);
   });
 
-  it("searchCandidatesのtextが長すぎる場合を拒否する", () => {
+  it("長すぎる候補語だけを捨て、残りの解析結果は受け入れる", () => {
     const result = analysisResultSchema.safeParse({
       overview: null,
       background: null,
@@ -104,9 +104,12 @@ describe("analysisResultSchema", () => {
       solution: null,
       effect: null,
       keyTerms: [],
-      searchCandidates: [{ type: "synonym", text: "あ".repeat(41) }],
+      searchCandidates: [
+        { type: "synonym", text: "あ".repeat(41) },
+        { type: "synonym", text: "い".repeat(40) },
+      ],
       citedReferences: [],
     });
-    expect(result.success).toBe(false);
+    expect(result.data?.searchCandidates).toEqual([{ type: "synonym", text: "い".repeat(40) }]);
   });
 });

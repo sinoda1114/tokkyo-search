@@ -1,8 +1,8 @@
 "use server";
 
 import { z } from "zod";
-import { sql } from "drizzle-orm";
-import { casePatents, casePatentStatusValues, type CasePatentStatus } from "@/db/schema";
+import { eq, sql } from "drizzle-orm";
+import { casePatents, cases, casePatentStatusValues, type CasePatentStatus } from "@/db/schema";
 import type { ActionResult } from "@/lib/action-result";
 
 const INVALID_INPUT_MESSAGE = "入力内容が正しくありません。";
@@ -51,24 +51,28 @@ export async function ratePatent(input: RatePatentInput): Promise<ActionResult> 
   const exclusionReason = parsed.status === "excluded" ? (parsed.exclusionReason ?? null) : null;
 
   const { db } = await import("@/db/client");
-  await db
-    .insert(casePatents)
-    .values({
-      caseId: parsed.caseId,
-      patentId: parsed.patentId,
-      status: parsed.status,
-      comment,
-      exclusionReason,
-    })
-    .onConflictDoUpdate({
-      target: [casePatents.caseId, casePatents.patentId],
-      set: {
-        status: sql`excluded.status`,
-        ...(parsed.comment === undefined ? {} : { comment: sql`excluded.comment` }),
-        exclusionReason: sql`excluded.exclusion_reason`,
-        updatedAt: new Date(),
-      },
-    });
+  await db.batch([
+    db
+      .insert(casePatents)
+      .values({
+        caseId: parsed.caseId,
+        patentId: parsed.patentId,
+        status: parsed.status,
+        comment,
+        exclusionReason,
+      })
+      .onConflictDoUpdate({
+        target: [casePatents.caseId, casePatents.patentId],
+        set: {
+          status: sql`excluded.status`,
+          ...(parsed.comment === undefined ? {} : { comment: sql`excluded.comment` }),
+          exclusionReason: sql`excluded.exclusion_reason`,
+          updatedAt: new Date(),
+        },
+      }),
+    // 案件一覧は更新日時の新しい順に上限まで表示するため、評価も更新として扱う。
+    db.update(cases).set({ updatedAt: new Date() }).where(eq(cases.id, parsed.caseId)),
+  ]);
 
   return { ok: true };
 }
@@ -101,13 +105,16 @@ export async function saveEvaluationComment(
   const comment = result.data.comment || null;
 
   const { db } = await import("@/db/client");
-  await db
-    .insert(casePatents)
-    .values({ caseId, patentId, comment })
-    .onConflictDoUpdate({
-      target: [casePatents.caseId, casePatents.patentId],
-      set: { comment, updatedAt: new Date() },
-    });
+  await db.batch([
+    db
+      .insert(casePatents)
+      .values({ caseId, patentId, comment })
+      .onConflictDoUpdate({
+        target: [casePatents.caseId, casePatents.patentId],
+        set: { comment, updatedAt: new Date() },
+      }),
+    db.update(cases).set({ updatedAt: new Date() }).where(eq(cases.id, caseId)),
+  ]);
 
   return { ok: true };
 }

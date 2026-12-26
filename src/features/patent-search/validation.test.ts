@@ -60,6 +60,21 @@ describe("searchRequestSchema", () => {
     expect(result.success).toBe(true);
   });
 
+  it.each([
+    ["2024-02-31", "存在しない日付"],
+    ["0002-01-01", "1900年以降"],
+    ["9999-01-01", "未来の日付"],
+  ])("rejects the end date %s", (dateTo, reason) => {
+    const result = searchRequestSchema.safeParse({ ...baseInput, dateFrom: "0001-01-01", dateTo });
+    expect(result.success).toBe(false);
+    expect(collectFieldErrors(result.error!).dateTo).toContain(reason);
+  });
+
+  it("accepts today", () => {
+    const today = new Date().toISOString().slice(0, 10);
+    expect(searchRequestSchema.safeParse({ ...baseInput, dateTo: today }).success).toBe(true);
+  });
+
   it("treats blank assignee/ipcPrefix as undefined", () => {
     const result = searchRequestSchema.safeParse({ ...baseInput, assignee: "  ", ipcPrefix: "" });
     expect(result.success).toBe(true);

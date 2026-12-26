@@ -71,6 +71,80 @@ beforeEach(async () => {
   runSearchQueryMock.mockReset();
 });
 
+describe("runSearch の保存", () => {
+  const input = { caseId: "case-s", dateFrom: "2020-01-01", dateTo: "2020-12-31" };
+
+  it("同じ検索語IDが重複していても、結果まで保存する", async () => {
+    await seedCase("case-s");
+    await seedTerm("term-s", "case-s", "半導体");
+    runSearchQueryMock.mockResolvedValue({ rows: [buildPublicationRow()], totalBytesProcessed: 1 });
+
+    await runSearch({ ...input, termIds: ["term-s", "term-s"] });
+
+    expect(await db.select().from(searchResults)).toHaveLength(1);
+    expect(await db.select().from(searchRunTerms)).toHaveLength(1);
+  });
+
+  it("検索中に検索語が削除されても、結果を保存する", async () => {
+    await seedCase("case-s");
+    await seedTerm("term-s", "case-s", "半導体");
+    runSearchQueryMock.mockImplementation(async () => {
+      await db.delete(searchTerms);
+      return { rows: [buildPublicationRow()], totalBytesProcessed: 1 };
+    });
+
+    const result = await runSearch({ ...input, termIds: ["term-s"] });
+
+    expect(result.resultCount).toBe(1);
+    expect(await db.select().from(searchResults)).toHaveLength(1);
+    expect(await db.select().from(searchRunTerms)).toEqual([]);
+  });
+
+  it("結果の保存に失敗したとき、成功の履歴を残さない", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await seedCase("case-s");
+    await seedTerm("term-s", "case-s", "半導体");
+    // 同じ公開番号が2行返ると、検索結果の主キーが重複して保存に失敗する。
+    runSearchQueryMock.mockResolvedValue({
+      rows: [buildPublicationRow(), buildPublicationRow()],
+      totalBytesProcessed: 1,
+    });
+
+    await expect(runSearch({ ...input, termIds: ["term-s"] })).rejects.toThrow();
+
+    const runs = await db.select().from(searchRuns);
+    expect(runs.map((run) => [run.status, run.errorMessage])).toEqual([
+      ["error", "検索の実行に失敗しました"],
+    ]);
+    expect(await db.select().from(searchResults)).toEqual([]);
+  });
+
+  it("予期しない失敗も履歴に残し、内部の詳細は履歴に書かない", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await seedCase("case-s");
+    await seedTerm("term-s", "case-s", "半導体");
+    runSearchQueryMock.mockRejectedValue(new Error("内部の詳細"));
+
+    await expect(runSearch({ ...input, termIds: ["term-s"] })).rejects.toThrow("内部の詳細");
+
+    const [run] = await db.select().from(searchRuns);
+    expect(run).toMatchObject({ status: "error", errorMessage: "検索の実行に失敗しました" });
+  });
+
+  it("検索すると案件の更新日時が進む", async () => {
+    await db
+      .insert(cases)
+      .values({ id: "case-s", name: "古い案件", updatedAt: new Date("2020-01-01T00:00:00Z") });
+    await seedTerm("term-s", "case-s", "半導体");
+    runSearchQueryMock.mockResolvedValue({ rows: [], totalBytesProcessed: 1 });
+
+    await runSearch({ ...input, termIds: ["term-s"] });
+
+    const [caseItem] = await db.select().from(cases);
+    expect(caseItem.updatedAt.getFullYear()).toBeGreaterThan(2020);
+  });
+});
+
 describe("runSearch", () => {
   it("正常系: patents/searchRuns/searchResults/searchRunTermsを保存し、結果を返す", async () => {
     await seedCase("case-1");
@@ -168,7 +242,6 @@ describe("runSearch", () => {
     expect(calledQuery.sql).toBe(expectedQuery.sql);
     expect(calledQuery.params.dateFrom).toBe("2010-01-01");
     expect(calledQuery.params.dateTo).toBe("2020-01-01");
-    expect(calledQuery.params.searchClaims).toBe(true);
     expect(calledQuery.params.assignee).toBe("テスト工業");
     expect(calledQuery.params.ipcPrefix).toBe("H01L");
   });
