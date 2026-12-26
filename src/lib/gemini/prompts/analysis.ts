@@ -1,3 +1,6 @@
+/** 解析プロンプトの版数。保存済みの結果がどの指示で作られたかを区別するため、文面を変えたら上げる。 */
+export const ANALYSIS_PROMPT_VERSION = "v2";
+
 const NOT_AVAILABLE_TEXT = "未収録";
 
 export interface AnalysisPatentInput {

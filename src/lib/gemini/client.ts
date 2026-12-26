@@ -1,7 +1,13 @@
-import { ApiError, GoogleGenAI, type Schema } from "@google/genai";
+import {
+  ApiError,
+  GoogleGenAI,
+  type GenerateContentParameters,
+  type Schema,
+} from "@google/genai";
 import { z } from "zod";
 import { env } from "@/lib/env";
-import { logLlmCall } from "@/lib/llm-log";
+import { logLlmCall, type LogLlmCallEntry } from "@/lib/llm-log";
+import { withTimeout } from "@/lib/with-timeout";
 import { GeminiRequestError, GeminiValidationError } from "./errors";
 import { buildAnalysisPrompt, type AnalysisPatentInput } from "./prompts/analysis";
 import { buildExpansionPrompt } from "./prompts/expansion";
@@ -16,6 +22,7 @@ import {
 
 const TEMPERATURE = 0.2;
 const RETRY_DELAYS_MS = [1000, 4000];
+const REQUEST_TIMEOUT_MS = 60_000;
 const SCHEMA_RETRY_NOTE =
   "\n\n直前の出力は指定されたJSONスキーマに厳密に従っていませんでした。指定されたJSONスキーマに厳密に従って、もう一度JSONのみを出力してください。";
 
@@ -79,30 +86,63 @@ function getErrorMessage(error: unknown): string {
   return "不明なエラー";
 }
 
+type LogContext = Pick<LogLlmCallEntry, "kind" | "caseId" | "patentId">;
+
+/** ログ保存の失敗が本処理（検索語展開・特許解析）の結果を握りつぶさないよう、ベストエフォートで記録する。 */
+async function logBestEffort(entry: LogLlmCallEntry): Promise<void> {
+  try {
+    await logLlmCall(entry);
+  } catch (error: unknown) {
+    console.error("AI送受信ログの保存に失敗しました", error);
+  }
+}
+
+/** Geminiへ1回送信し、成否にかかわらず送信内容と応答を1行のログに残す。 */
+async function sendOnce(params: GenerateContentParameters, prompt: string, log: LogContext): Promise<string> {
+  let responsePayload: string | undefined;
+  try {
+    const response = await withTimeout(
+      getGeminiClient().models.generateContent(params),
+      REQUEST_TIMEOUT_MS,
+      () => new GeminiRequestError("AIの応答に時間がかかりすぎたため中断しました"),
+    );
+    responsePayload = response.text;
+  } finally {
+    await logBestEffort({ ...log, requestPayload: prompt, responsePayload, model: params.model });
+  }
+  if (!responsePayload) {
+    throw new GeminiRequestError("Geminiからのレスポンスが空でした");
+  }
+  return responsePayload;
+}
+
 /**
- * Gemini APIへ1回分のリクエストを送る。429/5xx相当のエラーは指数バックオフ（1秒→4秒）で
+ * Gemini APIへリクエストを送る。429/5xx相当のエラーは指数バックオフ（1秒→4秒）で
  * 最大2回リトライしてから諦める。
  */
-async function requestGeneration(prompt: string, responseSchema: Schema): Promise<string> {
-  const client = getGeminiClient();
+async function requestGeneration(
+  prompt: string,
+  responseSchema: Schema,
+  log: LogContext,
+): Promise<string> {
   let lastError: unknown;
 
   for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
     try {
-      const response = await client.models.generateContent({
-        model: env.GEMINI_MODEL,
-        contents: prompt,
-        config: {
-          temperature: TEMPERATURE,
-          responseMimeType: "application/json",
-          responseSchema,
+      return await sendOnce(
+        {
+          model: env.GEMINI_MODEL,
+          contents: prompt,
+          config: {
+            temperature: TEMPERATURE,
+            responseMimeType: "application/json",
+            responseSchema,
+            httpOptions: { timeout: REQUEST_TIMEOUT_MS },
+          },
         },
-      });
-      const text = response.text;
-      if (!text) {
-        throw new GeminiRequestError("Geminiからのレスポンスが空でした");
-      }
-      return text;
+        prompt,
+        log,
+      );
     } catch (error: unknown) {
       lastError = error;
       const status = error instanceof ApiError ? error.status : undefined;
@@ -137,12 +177,6 @@ function parseAndValidate<T>(text: string, schema: z.ZodType<T>): ParseResult<T>
   return { success: true, data: parsed.data };
 }
 
-interface StructuredGenerationResult<T> {
-  requestPayload: string;
-  responsePayload: string;
-  result: T;
-}
-
 /**
  * JSON構造化出力を要求し、Zodスキーマで再検証する（SDKのresponseSchemaだけを信用しない）。
  * 検証に失敗した場合は「スキーマに厳密に従ってください」という一文を追記して1回だけ再送する。
@@ -152,36 +186,24 @@ async function generateStructured<T>(
   prompt: string,
   responseSchema: Schema,
   resultSchema: z.ZodType<T>,
-): Promise<StructuredGenerationResult<T>> {
-  const firstText = await requestGeneration(prompt, responseSchema);
+  log: LogContext,
+): Promise<T> {
+  const firstText = await requestGeneration(prompt, responseSchema, log);
   const firstParsed = parseAndValidate(firstText, resultSchema);
   if (firstParsed.success) {
-    return { requestPayload: prompt, responsePayload: firstText, result: firstParsed.data };
+    return firstParsed.data;
   }
 
-  const retryPrompt = `${prompt}${SCHEMA_RETRY_NOTE}`;
-  const secondText = await requestGeneration(retryPrompt, responseSchema);
+  const secondText = await requestGeneration(`${prompt}${SCHEMA_RETRY_NOTE}`, responseSchema, log);
   const secondParsed = parseAndValidate(secondText, resultSchema);
   if (secondParsed.success) {
-    return {
-      requestPayload: retryPrompt,
-      responsePayload: secondText,
-      result: secondParsed.data,
-    };
+    return secondParsed.data;
   }
 
+  console.error("Geminiのレスポンスが期待するJSONスキーマに従っていません", secondParsed.error);
   throw new GeminiValidationError(
-    `Geminiのレスポンスが期待するJSONスキーマに従っていません: ${secondParsed.error}`,
+    "AIの応答を読み取れませんでした。時間をおいてもう一度お試しください。",
   );
-}
-
-/** ログ保存の失敗が本処理（検索語展開・特許解析）の結果を握りつぶさないよう、ベストエフォートで記録する。 */
-async function logBestEffort(entry: Parameters<typeof logLlmCall>[0]): Promise<void> {
-  try {
-    await logLlmCall(entry);
-  } catch {
-    // ログ保存の失敗は本処理の成否に影響させない。
-  }
 }
 
 /**
@@ -197,31 +219,12 @@ export async function generateExpansion(
     return MOCK_EXPANSION_RESULT;
   }
 
-  const prompt = buildExpansionPrompt(terms, technicalField);
-
-  try {
-    const { requestPayload, responsePayload, result } = await generateStructured(
-      prompt,
-      expansionResponseSchema,
-      expansionResultSchema,
-    );
-    await logBestEffort({
-      kind: "expansion",
-      caseId,
-      requestPayload,
-      responsePayload,
-      model: env.GEMINI_MODEL,
-    });
-    return result;
-  } catch (error: unknown) {
-    await logBestEffort({
-      kind: "expansion",
-      caseId,
-      requestPayload: prompt,
-      model: env.GEMINI_MODEL,
-    });
-    throw error;
-  }
+  return generateStructured(
+    buildExpansionPrompt(terms, technicalField),
+    expansionResponseSchema,
+    expansionResultSchema,
+    { kind: "expansion", caseId },
+  );
 }
 
 /**
@@ -242,31 +245,10 @@ export async function analyzePatent(
     return MOCK_ANALYSIS_RESULT;
   }
 
-  const prompt = buildAnalysisPrompt(patent);
-
-  try {
-    const { requestPayload, responsePayload, result } = await generateStructured(
-      prompt,
-      analysisResponseSchema,
-      analysisResultSchema,
-    );
-    await logBestEffort({
-      kind: "analysis",
-      patentId,
-      caseId,
-      requestPayload,
-      responsePayload,
-      model: env.GEMINI_MODEL,
-    });
-    return result;
-  } catch (error: unknown) {
-    await logBestEffort({
-      kind: "analysis",
-      patentId,
-      caseId,
-      requestPayload: prompt,
-      model: env.GEMINI_MODEL,
-    });
-    throw error;
-  }
+  return generateStructured(
+    buildAnalysisPrompt(patent),
+    analysisResponseSchema,
+    analysisResultSchema,
+    { kind: "analysis", patentId, caseId },
+  );
 }

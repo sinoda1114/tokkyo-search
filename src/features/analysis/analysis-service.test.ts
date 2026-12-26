@@ -113,7 +113,7 @@ describe("getOrRunAnalysis", () => {
     expect(rows[0]).toMatchObject({
       patentId: "patent-3",
       model: "gemini-2.5-flash-lite",
-      promptVersion: "v1",
+      promptVersion: "v2",
       status: "success",
       errorMessage: null,
     });

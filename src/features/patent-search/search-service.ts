@@ -1,11 +1,15 @@
 import { eq, inArray, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { env } from "@/lib/env";
-import { patents, searchResults, searchRunTerms, searchRuns, searchTerms } from "@/db/schema";
+import { cases, patents, searchResults, searchRunTerms, searchRuns, searchTerms } from "@/db/schema";
 import { runSearchQuery } from "@/lib/bigquery/client";
 import { BigQueryCostLimitError } from "@/lib/bigquery/cost-guard";
 import { buildSearchQuery, type SearchConditions } from "./query-builder";
+import { BigQueryTimeoutError } from "@/lib/bigquery/errors";
 import { SearchValidationError } from "./errors";
+import { normalizeForMatch } from "./normalize-text";
+
+const UNEXPECTED_ERROR_MESSAGE = "検索の実行に失敗しました";
 
 type SearchTermRow = typeof searchTerms.$inferSelect;
 
@@ -55,8 +59,8 @@ function normalizeBigQueryDate(value: BigQueryDateLike): string | null {
 
 /** テキストに実際に含まれる検索語だけを抽出する（表示用の「使用検索語」情報として保存する）。 */
 function findMatchedTerms(row: PublicationRow, termTexts: string[]): string[] {
-  const haystack = `${row.title_ja ?? ""} ${row.abstract_ja ?? ""}`;
-  return termTexts.filter((term) => haystack.includes(term));
+  const haystack = normalizeForMatch(`${row.title_ja ?? ""} ${row.abstract_ja ?? ""}`);
+  return termTexts.filter((term) => haystack.includes(normalizeForMatch(term)));
 }
 
 /**
@@ -107,8 +111,7 @@ function groupTermsByRoot(
  * 処理の流れ:
  * 1. termIdsから実際の検索語テキストを解決する（caseIdに紐づかないIDは無視する）。
  * 2. query-builderでBigQuery向けクエリを組み立てる。
- * 3. 実行する。コスト上限超過（BigQueryCostLimitError）時は searchRuns に
- *    status: "error" で保存し、そのままエラーを再送出する。
+ * 3. 実行する。失敗したときは searchRuns に status: "error" で保存し、エラーを再送出する。
  * 4. 成功時は結果行を patents へupsertし、searchRuns/searchRunTerms/searchResults を保存する。
  */
 export async function runSearch(input: RunSearchInput): Promise<RunSearchResult> {
@@ -122,7 +125,7 @@ export async function runSearch(input: RunSearchInput): Promise<RunSearchResult>
   const termById = new Map(termsByCase.map((term) => [term.id, term]));
 
   // 入力された termIds の順序を保つ（BigQueryクエリの検索語パターン組み立て順に影響するため）。
-  const orderedTerms = input.termIds
+  const orderedTerms = Array.from(new Set(input.termIds))
     .map((id) => termById.get(id))
     .filter((term): term is (typeof termsByCase)[number] => term !== undefined);
 
@@ -208,36 +211,41 @@ export async function runSearch(input: RunSearchInput): Promise<RunSearchResult>
     const totalMatchCount = rows[0]?.total_match_count ?? 0;
     const conditionsWithTotal: SearchConditions = { ...conditions, totalMatchCount };
 
-    await db.insert(searchRuns).values({
-      id: searchRunId,
-      caseId: input.caseId,
-      conditions: conditionsWithTotal,
-      status: "success",
-      resultCount: rows.length,
-      bytesBilled: executionResult.totalBytesProcessed,
+    const resultValues = rows.map((row, index) => {
+      const patentId = patentIdByPublicationNumber.get(row.publication_number);
+      if (!patentId) {
+        throw new Error(
+          `patents のupsert結果に publicationNumber=${row.publication_number} が見つかりません`,
+        );
+      }
+      return {
+        searchRunId,
+        patentId,
+        rank: index + 1,
+        matchedTerms: findMatchedTerms(row, termTexts),
+      };
     });
 
-    await db.insert(searchRunTerms).values(
-      orderedTerms.map((term) => ({ searchRunId, searchTermId: term.id })),
-    );
-
-    if (rows.length > 0) {
-      const resultValues = rows.map((row, index) => {
-        const patentId = patentIdByPublicationNumber.get(row.publication_number);
-        if (!patentId) {
-          throw new Error(
-            `patents のupsert結果に publicationNumber=${row.publication_number} が見つかりません`,
-          );
-        }
-        return {
-          searchRunId,
-          patentId,
-          rank: index + 1,
-          matchedTerms: findMatchedTerms(row, termTexts),
-        };
-      });
-      await db.insert(searchResults).values(resultValues);
-    }
+    // 途中で失敗したときに「成功」だけが履歴に残らないよう、まとめて保存する。
+    await db.batch([
+      db.insert(searchRuns).values({
+        id: searchRunId,
+        caseId: input.caseId,
+        conditions: conditionsWithTotal,
+        status: "success",
+        resultCount: rows.length,
+        bytesBilled: executionResult.totalBytesProcessed,
+      }),
+      // 検索中に削除された語があっても、課金済みの結果を保存できるよう、今ある語だけを記録する。
+      db.insert(searchRunTerms).select(
+        db
+          .select({ searchRunId: sql<string>`${searchRunId}`.as("search_run_id"), searchTermId: searchTerms.id })
+          .from(searchTerms)
+          .where(inArray(searchTerms.id, orderedTerms.map((term) => term.id))),
+      ),
+      ...(resultValues.length > 0 ? [db.insert(searchResults).values(resultValues)] : []),
+      db.update(cases).set({ updatedAt: new Date() }).where(eq(cases.id, input.caseId)),
+    ]);
 
     return {
       searchRunId,
@@ -245,15 +253,27 @@ export async function runSearch(input: RunSearchInput): Promise<RunSearchResult>
       bytesBilled: executionResult.totalBytesProcessed,
     };
   } catch (error: unknown) {
-    if (error instanceof BigQueryCostLimitError) {
-      await db.insert(searchRuns).values({
-        id: searchRunId,
-        caseId: input.caseId,
-        conditions,
-        status: "error",
-        errorMessage: error.message,
-      });
+    const isExpected = error instanceof BigQueryCostLimitError || error instanceof BigQueryTimeoutError;
+    if (!isExpected) {
+      console.error("検索の実行に失敗しました", error);
     }
+    await recordFailedRun({
+      id: searchRunId,
+      caseId: input.caseId,
+      conditions,
+      status: "error",
+      errorMessage: isExpected ? error.message : UNEXPECTED_ERROR_MESSAGE,
+    });
     throw error;
+  }
+}
+
+/** 失敗した検索を履歴に残す。履歴を残せなくても、呼び出し元には元の検索エラーを伝える。 */
+async function recordFailedRun(run: typeof searchRuns.$inferInsert): Promise<void> {
+  try {
+    const { db } = await import("@/db/client");
+    await db.insert(searchRuns).values(run);
+  } catch (error: unknown) {
+    console.error("失敗した検索の履歴を保存できませんでした", error);
   }
 }

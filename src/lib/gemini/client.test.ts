@@ -88,4 +88,49 @@ describe("analyzePatent", () => {
       expect.objectContaining({ kind: "analysis", patentId: "patent-3", caseId: "case-3" }),
     );
   });
+
+  it("形式が合わず送り直したとき、送信ごとに内容と応答を記録する", async () => {
+    generateContentMock
+      .mockResolvedValueOnce({ text: "{}" })
+      .mockResolvedValueOnce({ text: sampleResultJson });
+
+    await analyzePatent(samplePatentInput, "patent-4", "case-4");
+
+    expect(logLlmCallMock.mock.calls.map(([entry]) => entry.responsePayload)).toEqual([
+      "{}",
+      sampleResultJson,
+    ]);
+    const [first, second] = logLlmCallMock.mock.calls.map(([entry]) => entry.requestPayload);
+    expect(second).not.toBe(first);
+    expect(second.startsWith(first)).toBe(true);
+  });
+
+  it("2回とも形式が合わないとき、両方の応答を記録し、日本語の理由で失敗する", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    generateContentMock.mockResolvedValue({ text: "{}" });
+
+    await expect(analyzePatent(samplePatentInput, "patent-5")).rejects.toThrow(
+      "AIの応答を読み取れませんでした。時間をおいてもう一度お試しください。",
+    );
+
+    expect(logLlmCallMock.mock.calls.map(([entry]) => entry.responsePayload)).toEqual(["{}", "{}"]);
+  });
+
+  it("応答が返らないとき、時間切れで失敗し、送信内容を記録する", async () => {
+    vi.useFakeTimers();
+    try {
+      generateContentMock.mockReturnValue(new Promise(() => {}));
+
+      const result = expect(analyzePatent(samplePatentInput, "patent-6")).rejects.toThrow(
+        "AIの応答に時間がかかりすぎたため中断しました",
+      );
+      await vi.advanceTimersByTimeAsync(60_000);
+      await result;
+
+      expect(generateContentMock).toHaveBeenCalledTimes(1);
+      expect(logLlmCallMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

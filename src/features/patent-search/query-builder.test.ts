@@ -95,7 +95,7 @@ describe("buildSearchQuery", () => {
       expect(result.params.pattern0).toBe("(半導体|パッケージ)");
       expect(result.params.pattern1).toBeUndefined();
       // 単一グループのときはAND結合が1個だけなので、グループ間ANDの余計な括弧は増えない。
-      expect(result.sql.match(/REGEXP_CONTAINS\(title_ja, @pattern0\)/g)).toHaveLength(1);
+      expect(result.sql.match(/REGEXP_CONTAINS\(NORMALIZE_AND_CASEFOLD\(title_ja, NFKC\), @pattern0\)/g)).toHaveLength(1);
     });
 
     it("builds one pattern parameter per group and ANDs the group clauses together", () => {
@@ -122,12 +122,28 @@ describe("buildSearchQuery", () => {
         termGroups: [["A"], ["B"]],
         searchClaims: true,
       });
-      expect(result.sql).toContain("REGEXP_CONTAINS(title_ja, @pattern0)");
-      expect(result.sql).toContain("REGEXP_CONTAINS(abstract_ja, @pattern0)");
-      expect(result.sql).toContain("REGEXP_CONTAINS(claims_ja, @pattern0)");
-      expect(result.sql).toContain("REGEXP_CONTAINS(title_ja, @pattern1)");
-      expect(result.sql).toContain("REGEXP_CONTAINS(abstract_ja, @pattern1)");
-      expect(result.sql).toContain("REGEXP_CONTAINS(claims_ja, @pattern1)");
+      expect(result.sql).toContain("REGEXP_CONTAINS(NORMALIZE_AND_CASEFOLD(title_ja, NFKC), @pattern0)");
+      expect(result.sql).toContain("REGEXP_CONTAINS(NORMALIZE_AND_CASEFOLD(abstract_ja, NFKC), @pattern0)");
+      expect(result.sql).toContain("REGEXP_CONTAINS(NORMALIZE_AND_CASEFOLD(claims_ja, NFKC), @pattern0)");
+      expect(result.sql).toContain("REGEXP_CONTAINS(NORMALIZE_AND_CASEFOLD(title_ja, NFKC), @pattern1)");
+      expect(result.sql).toContain("REGEXP_CONTAINS(NORMALIZE_AND_CASEFOLD(abstract_ja, NFKC), @pattern1)");
+      expect(result.sql).toContain("REGEXP_CONTAINS(NORMALIZE_AND_CASEFOLD(claims_ja, NFKC), @pattern1)");
+    });
+  });
+
+  describe("表記のゆれ", () => {
+    it("大文字と小文字、全角と半角だけが違う語を同じ語として扱う", () => {
+      const result = buildSearchQuery("proj", "patents_jp", {
+        ...baseConditions,
+        termGroups: [["LED", "led", "ＬＥＤ", "ﾚﾝｽﾞ"]],
+        assignee: "Ｔｅｓｔ Corp",
+        ipcPrefix: "h01l",
+      });
+      expect(result.params).toMatchObject({
+        pattern0: "(led|レンズ)",
+        assignee: "test corp",
+        ipcPrefix: "H01L",
+      });
     });
   });
 
@@ -137,7 +153,7 @@ describe("buildSearchQuery", () => {
         ...baseConditions,
         termGroups: [["A.B(C)"]],
       });
-      expect(result.params.pattern0).toBe("A\\.B\\(C\\)");
+      expect(result.params.pattern0).toBe("a\\.b\\(c\\)");
     });
 
     it("joins multiple escaped terms within a group with a regex alternation", () => {
@@ -145,7 +161,7 @@ describe("buildSearchQuery", () => {
         ...baseConditions,
         termGroups: [["半導体", "A+B"]],
       });
-      expect(result.params.pattern0).toBe("(半導体|A\\+B)");
+      expect(result.params.pattern0).toBe("(半導体|a\\+b)");
     });
 
     it("trims whitespace and drops blank terms before building the pattern", () => {
@@ -158,19 +174,19 @@ describe("buildSearchQuery", () => {
   });
 
   describe("searchClaims branching", () => {
-    it("defaults searchClaims param to false when not provided", () => {
+    it("does not reference claims_ja unless claims search is requested", () => {
       const result = buildSearchQuery("proj", "patents_jp", baseConditions);
-      expect(result.params.searchClaims).toBe(false);
-      expect(result.sql).toContain("REGEXP_CONTAINS(claims_ja, @pattern0)");
-      expect(result.sql).toContain("@searchClaims");
+      expect(result.sql).not.toContain("claims_ja");
     });
 
-    it("sets searchClaims param to true when explicitly requested", () => {
+    it("searches claims_ja when explicitly requested", () => {
       const result = buildSearchQuery("proj", "patents_jp", {
         ...baseConditions,
         searchClaims: true,
       });
-      expect(result.params.searchClaims).toBe(true);
+      expect(result.sql).toContain(
+        "REGEXP_CONTAINS(NORMALIZE_AND_CASEFOLD(claims_ja, NFKC), @pattern0)",
+      );
     });
 
     it("never selects claims_ja to keep scan cost minimal", () => {
@@ -240,10 +256,10 @@ describe("buildSearchQuery", () => {
         assignee: " A_B%工業\\ ",
       });
       expect(result.sql).toContain(
-        "EXISTS (SELECT 1 FROM UNNEST(assignees) AS a WHERE STRPOS(a, @assignee) > 0)",
+        "EXISTS (SELECT 1 FROM UNNEST(assignees) AS a WHERE STRPOS(NORMALIZE_AND_CASEFOLD(a, NFKC), @assignee) > 0)",
       );
       expect(result.sql).not.toMatch(/\bESCAPE\b/i);
-      expect(result.params.assignee).toBe("A_B%工業\\");
+      expect(result.params.assignee).toBe("a_b%工業\\");
     });
 
     it("omits the assignee filter when assignee is not provided", () => {

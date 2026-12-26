@@ -5,10 +5,9 @@ import { env } from "@/lib/env";
 import { getPatentById } from "@/features/patents/queries";
 import { analyzePatent } from "@/lib/gemini/client";
 import { GeminiRequestError, GeminiValidationError } from "@/lib/gemini/errors";
+import { ANALYSIS_PROMPT_VERSION } from "@/lib/gemini/prompts/analysis";
 import type { AnalysisResult } from "@/lib/gemini/schemas";
 
-/** 解析プロンプトの版数。プロンプトの内容を変更した際は更新する。 */
-const PROMPT_VERSION = "v1";
 const TITLE_FALLBACK = "（名称不明）";
 const NOT_FOUND_MESSAGE = "特許が見つかりません";
 const UNKNOWN_ERROR_MESSAGE = "不明なエラーが発生しました";
@@ -44,7 +43,7 @@ async function upsertAnalysis(
       id: nanoid(),
       patentId,
       model: env.GEMINI_MODEL,
-      promptVersion: PROMPT_VERSION,
+      promptVersion: ANALYSIS_PROMPT_VERSION,
       result: values.result,
       status: values.status,
       errorMessage: values.errorMessage,
@@ -53,7 +52,7 @@ async function upsertAnalysis(
       target: patentAnalyses.patentId,
       set: {
         model: env.GEMINI_MODEL,
-        promptVersion: PROMPT_VERSION,
+        promptVersion: ANALYSIS_PROMPT_VERSION,
         result: sql`excluded.result`,
         status: sql`excluded.status`,
         errorMessage: sql`excluded.error_message`,

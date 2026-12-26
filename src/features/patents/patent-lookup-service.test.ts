@@ -29,7 +29,7 @@ import {
 
 function buildLookupRow(overrides: Record<string, unknown> = {}) {
   return {
-    publication_number: "JP2020-000001A",
+    publication_number: "JP-2020000001-A",
     application_number: "2020-000001",
     country_code: "JP",
     kind_code: "A",
@@ -40,7 +40,7 @@ function buildLookupRow(overrides: Record<string, unknown> = {}) {
     assignees: ["テスト工業株式会社"],
     ipc_codes: ["H01L23/00"],
     cpc_codes: ["H01L23/00"],
-    cited_publications: ["JP1999-000001A"],
+    cited_publications: ["JP-1999000001-A"],
     ...overrides,
   };
 }
@@ -52,34 +52,55 @@ beforeEach(async () => {
 
 describe("buildPatentLookupQuery", () => {
   it("publicationNumberの完全一致・LIMIT1のクエリを組み立てる（claims_jaは含めない）", () => {
-    const query = buildPatentLookupQuery("test-project", "patents_jp", "JP2020-000001A");
+    const query = buildPatentLookupQuery("test-project", "patents_jp", ["JP-2020000001-A"]);
 
-    expect(query.sql).toContain("WHERE publication_number = @publicationNumber");
+    expect(query.sql).toContain("WHERE publication_number IN (@publicationNumber0)");
     expect(query.sql).toContain("LIMIT 1");
     expect(query.sql).not.toContain("claims_ja");
     expect(query.sql).toContain("`test-project.patents_jp.publications`");
-    expect(query.params).toEqual({ publicationNumber: "JP2020-000001A" });
+    expect(query.params).toEqual({ publicationNumber0: "JP-2020000001-A" });
   });
 
   it("publicationNumberが空文字の場合はエラーを投げる", () => {
-    expect(() => buildPatentLookupQuery("test-project", "patents_jp", "  ")).toThrow();
+    expect(() => buildPatentLookupQuery("test-project", "patents_jp", ["  "])).toThrow();
   });
 
   it("projectId/datasetに不正な文字が含まれる場合はエラーを投げる", () => {
-    expect(() => buildPatentLookupQuery("bad project", "patents_jp", "JP2020-000001A")).toThrow();
-    expect(() => buildPatentLookupQuery("test-project", "bad dataset", "JP2020-000001A")).toThrow();
+    expect(() => buildPatentLookupQuery("bad project", "patents_jp", ["JP-2020000001-A"])).toThrow();
+    expect(() => buildPatentLookupQuery("test-project", "bad dataset", ["JP-2020000001-A"])).toThrow();
   });
 });
 
 describe("lookupPatentByPublicationNumber", () => {
+  it("日本の公報の書き方でも、登録済みの特許をBigQueryを呼ばずに見つける", async () => {
+    await db.insert(patents).values({ id: "p15", publicationNumber: "JP-2015000123-A" });
+
+    expect(await lookupPatentByPublicationNumber("特開2015-000123号公報")).toEqual({
+      patentId: "p15",
+    });
+    expect(runSearchQueryMock).not.toHaveBeenCalled();
+  });
+
+  it("種別が決まらない特許公報は、候補をまとめて1回で問い合わせる", async () => {
+    runSearchQueryMock.mockResolvedValue({ rows: [], totalBytesProcessed: 0 });
+
+    await lookupPatentByPublicationNumber("特許第6123456号");
+
+    expect(runSearchQueryMock).toHaveBeenCalledTimes(1);
+    expect(runSearchQueryMock.mock.calls[0][0].params).toEqual({
+      publicationNumber0: "JP-6123456-B2",
+      publicationNumber1: "JP-6123456-B1",
+    });
+  });
+
   it("patentsに既に存在する場合、BigQueryを呼ばずそのpatentIdを返す", async () => {
     await db.insert(patents).values({
       id: "existing-id",
-      publicationNumber: "JP2020-000001A",
+      publicationNumber: "JP-2020000001-A",
       title: "既存タイトル",
     });
 
-    const result = await lookupPatentByPublicationNumber("JP2020-000001A");
+    const result = await lookupPatentByPublicationNumber("JP-2020000001-A");
 
     expect(result).toEqual({ patentId: "existing-id" });
     expect(runSearchQueryMock).not.toHaveBeenCalled();
@@ -87,27 +108,27 @@ describe("lookupPatentByPublicationNumber", () => {
 
   it("patentsに存在しない場合、BigQueryへ問い合わせてpatentsへ保存しpatentIdを返す", async () => {
     runSearchQueryMock.mockResolvedValue({
-      rows: [buildLookupRow({ publication_number: "JP2020-000010A" })],
+      rows: [buildLookupRow({ publication_number: "JP-2020000010-A" })],
       totalBytesProcessed: 10,
     });
 
-    const result = await lookupPatentByPublicationNumber("JP2020-000010A");
+    const result = await lookupPatentByPublicationNumber("JP-2020000010-A");
 
     expect(result).not.toBeNull();
     expect(runSearchQueryMock).toHaveBeenCalledTimes(1);
 
     const calledQuery = runSearchQueryMock.mock.calls[0][0];
-    const expectedQuery = buildPatentLookupQuery("test-project", "patents_jp", "JP2020-000010A");
+    const expectedQuery = buildPatentLookupQuery("test-project", "patents_jp", ["JP-2020000010-A"]);
     expect(calledQuery.sql).toBe(expectedQuery.sql);
     expect(calledQuery.params).toEqual(expectedQuery.params);
 
     const rows = await db
       .select()
       .from(patents)
-      .where(eq(patents.publicationNumber, "JP2020-000010A"));
+      .where(eq(patents.publicationNumber, "JP-2020000010-A"));
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
-      publicationNumber: "JP2020-000010A",
+      publicationNumber: "JP-2020000010-A",
       applicationNumber: "2020-000001",
       countryCode: "JP",
       kindCode: "A",
@@ -116,7 +137,7 @@ describe("lookupPatentByPublicationNumber", () => {
       assignees: ["テスト工業株式会社"],
       ipcCodes: ["H01L23/00"],
       cpcCodes: ["H01L23/00"],
-      citedPublications: ["JP1999-000001A"],
+      citedPublications: ["JP-1999000001-A"],
       publicationDate: "2020-05-01",
       filingDate: "2019-01-01",
     });
@@ -140,22 +161,22 @@ describe("lookupPatentByPublicationNumber", () => {
     runSearchQueryMock.mockImplementation(async () => {
       await db.insert(patents).values({
         id: "existing-id-2",
-        publicationNumber: "JP2020-000002A",
+        publicationNumber: "JP-2020000002-A",
         title: "旧タイトル",
       });
       return {
-        rows: [buildLookupRow({ publication_number: "JP2020-000002A", title_ja: "新タイトル" })],
+        rows: [buildLookupRow({ publication_number: "JP-2020000002-A", title_ja: "新タイトル" })],
         totalBytesProcessed: 10,
       };
     });
 
-    const result = await lookupPatentByPublicationNumber("JP2020-000002A");
+    const result = await lookupPatentByPublicationNumber("JP-2020000002-A");
 
     expect(result).toEqual({ patentId: "existing-id-2" });
     const rows = await db
       .select()
       .from(patents)
-      .where(eq(patents.publicationNumber, "JP2020-000002A"));
+      .where(eq(patents.publicationNumber, "JP-2020000002-A"));
     expect(rows).toHaveLength(1);
     expect(rows[0].title).toBe("新タイトル");
   });

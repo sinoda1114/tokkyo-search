@@ -54,8 +54,10 @@ export const expansionResponseSchema: Schema = {
 
 export const analysisSearchCandidateSchema = z.object({
   type: expansionTermTypeSchema,
-  text: z.string().min(1).max(40),
+  text: z.string().min(1),
 });
+
+const SEARCH_CANDIDATE_MAX_LENGTH = 40;
 
 export const analysisResultSchema = z.object({
   overview: z.string().nullable(),
@@ -64,7 +66,12 @@ export const analysisResultSchema = z.object({
   solution: z.string().nullable(),
   effect: z.string().nullable(),
   keyTerms: z.array(z.string()),
-  searchCandidates: z.array(analysisSearchCandidateSchema),
+  // 長すぎる候補は検索語にならない。1件のために解析全体を失敗させず、その候補だけを捨てる。
+  searchCandidates: z
+    .array(analysisSearchCandidateSchema)
+    .transform((candidates) =>
+      candidates.filter((candidate) => candidate.text.length <= SEARCH_CANDIDATE_MAX_LENGTH),
+    ),
   citedReferences: z.array(z.string()),
 });
 export type AnalysisResult = z.infer<typeof analysisResultSchema>;

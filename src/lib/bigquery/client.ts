@@ -1,7 +1,12 @@
-import { BigQuery } from "@google-cloud/bigquery";
+import { BigQuery, type Job } from "@google-cloud/bigquery";
 import { env } from "@/lib/env";
 import type { BuiltQuery } from "@/features/patent-search/query-builder";
+import { withTimeout } from "@/lib/with-timeout";
 import { assertWithinBudget } from "./cost-guard";
+import { BigQueryTimeoutError } from "./errors";
+
+/** 見積もりから結果の取得まで、1回の検索全体の待ち時間の上限。 */
+const QUERY_TIMEOUT_MS = 60_000;
 
 export interface QueryExecutionResult<T> {
   rows: T[];
@@ -87,11 +92,6 @@ export function getBigQueryClient(): BigQuery {
   return cachedClient;
 }
 
-function readTotalBytes(metadata: QueryJobMetadata, field: "totalBytesBilled" | "totalBytesProcessed"): number {
-  const value = metadata.statistics?.query?.[field];
-  return value ? Number(value) : 0;
-}
-
 /** dryRun実行でクエリのスキャン見積もりバイト数を取得する（実クエリは実行しない）。 */
 export async function estimateQueryBytes(query: BuiltQuery): Promise<number> {
   if (isMockExternalApisEnabled()) {
@@ -105,12 +105,13 @@ export async function estimateQueryBytes(query: BuiltQuery): Promise<number> {
     dryRun: true,
   });
   const metadata = job.metadata as QueryJobMetadata;
-  return readTotalBytes(metadata, "totalBytesProcessed");
+  return Number(metadata.statistics?.query?.totalBytesProcessed ?? 0);
 }
 
 /**
  * 検索クエリを実行する。実行前に必ず見積もり→予算チェックを行い、
  * 上限超過時はBigQueryCostLimitErrorを投げて実クエリを実行しない。
+ * 時間内に終わらないときはBigQueryTimeoutErrorを投げる。
  */
 export async function runSearchQuery<T = Record<string, unknown>>(
   query: BuiltQuery,
@@ -122,6 +123,10 @@ export async function runSearchQuery<T = Record<string, unknown>>(
     };
   }
 
+  return withTimeout(executeQuery<T>(query), QUERY_TIMEOUT_MS, () => new BigQueryTimeoutError());
+}
+
+async function executeQuery<T>(query: BuiltQuery): Promise<QueryExecutionResult<T>> {
   const estimatedBytes = await estimateQueryBytes(query);
   assertWithinBudget(estimatedBytes, env.BQ_MAX_BYTES_BILLED);
 
@@ -130,11 +135,25 @@ export async function runSearchQuery<T = Record<string, unknown>>(
     query: query.sql,
     params: query.params,
     maximumBytesBilled: String(env.BQ_MAX_BYTES_BILLED),
+    jobTimeoutMs: QUERY_TIMEOUT_MS,
   });
   const [rows] = await job.getQueryResults();
-  const metadata = job.metadata as QueryJobMetadata;
-  const totalBytesProcessed =
-    readTotalBytes(metadata, "totalBytesBilled") || readTotalBytes(metadata, "totalBytesProcessed");
 
-  return { rows: rows as T[], totalBytesProcessed };
+  return { rows: rows as T[], totalBytesProcessed: (await readBilledBytes(job)) ?? estimatedBytes };
+}
+
+/**
+ * 実際のスキャン量を読む。`createQueryJob` が返す情報は実行開始時点のもので、スキャン量を含まない。
+ * 読めなくても、課金済みの検索結果を捨てないよう undefined を返す。
+ */
+async function readBilledBytes(job: Job): Promise<number | undefined> {
+  try {
+    const [metadata] = (await job.getMetadata()) as [QueryJobMetadata, unknown];
+    const query = metadata.statistics?.query;
+    const bytes = query?.totalBytesBilled ?? query?.totalBytesProcessed;
+    return bytes === undefined ? undefined : Number(bytes);
+  } catch (error: unknown) {
+    console.error("BigQuery のスキャン量を取得できませんでした", error);
+    return undefined;
+  }
 }

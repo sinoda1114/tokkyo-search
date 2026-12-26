@@ -13,12 +13,36 @@ const optionalNonEmptyString = z
   .optional()
   .transform((value) => (value && value.length > 0 ? value : undefined));
 
+/** これより古い日付は入力の誤りとみなす。 */
+const EARLIEST_DATE = "1900-01-01";
+const LATEST_TIME_ZONE_OFFSET_MS = 14 * 60 * 60 * 1000;
+
+/** 2024-02-31 のような、存在しない日付を除く。 */
+function isExistingDate(value: string): boolean {
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
+}
+
+/** 利用者の時間帯は分からないため、世界で最も日付が進んでいる地域（UTC+14）でも未来になる日だけを未来とみなす。 */
+function isFutureDate(value: string): boolean {
+  return value > new Date(Date.now() + LATEST_TIME_ZONE_OFFSET_MS).toISOString().slice(0, 10);
+}
+
 function dateField(label: string) {
   return z
     .string()
     .trim()
     .min(1, `${label}を指定してください`)
-    .regex(DATE_PATTERN, `${label}の形式が不正です（YYYY-MM-DD）`);
+    .regex(DATE_PATTERN, `${label}の形式が不正です（YYYY-MM-DD）`)
+    .refine((value) => !DATE_PATTERN.test(value) || isExistingDate(value), {
+      message: `${label}に存在しない日付が指定されています`,
+    })
+    .refine((value) => !DATE_PATTERN.test(value) || value >= EARLIEST_DATE, {
+      message: `${label}は1900年以降の日付を指定してください`,
+    })
+    .refine((value) => !DATE_PATTERN.test(value) || !isFutureDate(value), {
+      message: `${label}に未来の日付は指定できません`,
+    });
 }
 
 export const searchRequestSchema = z

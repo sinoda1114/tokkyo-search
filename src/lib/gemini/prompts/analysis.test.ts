@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { buildAnalysisPrompt } from "./analysis";
+import { ANALYSIS_PROMPT_VERSION, buildAnalysisPrompt } from "./analysis";
 
 /** 「厳守事項」の見出しより後の行。本文や項目の説明に同じ語があっても数えないため。 */
 function rules(prompt: string): string[] {
@@ -74,5 +75,15 @@ describe("buildAnalysisPrompt", () => {
     ]) {
       expect(prompt).toMatch(new RegExp(`^- ${field}: \\S`, "m"));
     }
+  });
+});
+
+describe("ANALYSIS_PROMPT_VERSION", () => {
+  it("プロンプトの文面を変えたら版数も上げる", () => {
+    const prompt = buildAnalysisPrompt({ title: "題名", abstract: "要約", claims: "請求項" });
+    const hash = createHash("sha256").update(prompt).digest("hex").slice(0, 12);
+
+    // 文面を変えて失敗したときは、版数を上げてから、この組を書き換える。
+    expect({ version: ANALYSIS_PROMPT_VERSION, hash }).toEqual({ version: "v2", hash: "0a17d861dc61" });
   });
 });

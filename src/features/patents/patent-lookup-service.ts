@@ -1,9 +1,10 @@
-import { eq, sql } from "drizzle-orm";
+import { inArray, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { env } from "@/lib/env";
 import { patents } from "@/db/schema";
 import { runSearchQuery } from "@/lib/bigquery/client";
 import type { BuiltQuery } from "@/features/patent-search/query-builder";
+import { toPublicationNumberCandidates } from "./publication-number";
 
 /**
  * 公開番号から特許1件を直接取得するためのBigQueryクエリ。
@@ -41,23 +42,28 @@ function validateIdentifier(value: string, label: string): void {
 export function buildPatentLookupQuery(
   projectId: string,
   dataset: string,
-  publicationNumber: string,
+  publicationNumbers: string[],
 ): BuiltQuery {
   validateIdentifier(projectId, "projectId");
   validateIdentifier(dataset, "dataset");
-  if (!publicationNumber || publicationNumber.trim() === "") {
+  if (publicationNumbers.length === 0 || publicationNumbers.some((value) => value.trim() === "")) {
     throw new Error("publicationNumber は必須です");
   }
+
+  const params = Object.fromEntries(
+    publicationNumbers.map((value, index) => [`publicationNumber${index}`, value.trim()]),
+  );
+  const placeholders = Object.keys(params).map((name) => `@${name}`);
 
   const tableRef = `\`${projectId}.${dataset}.publications\``;
   const sql = [
     `SELECT ${LOOKUP_COLUMNS.join(", ")}`,
     `FROM ${tableRef}`,
-    "WHERE publication_number = @publicationNumber",
+    `WHERE publication_number IN (${placeholders.join(", ")})`,
     "LIMIT 1",
   ].join("\n");
 
-  return { sql, params: { publicationNumber: publicationNumber.trim() } };
+  return { sql, params };
 }
 
 /** BigQueryのDATE型は `{ value: string }` 形式で返る場合がある（プレーン文字列の場合もある）。 */
@@ -93,33 +99,35 @@ export interface PatentLookupResult {
 /**
  * 公開番号から特許を直接取得する。
  *
- * AI解析結果の「引用文献」は公開番号の文字列（例:"JP2015-000123A"）であり、タイトル・要約への
+ * AI解析結果の「引用文献」は公開番号の文字列（例:「特開2015-000123号公報」）であり、タイトル・要約への
  * 正規表現検索語としては機能しない。ユーザーが引用文献の公開番号から直接特許詳細へ遷移できるように
  * するための専用ルックアップ（`/api/patents/lookup` から呼ばれる）。
  *
  * 処理の流れ:
- * 1. `patents.publicationNumber` に既に一致する行があればそれを返す（BigQueryを叩かない）。
- * 2. 無ければBigQueryへ単一publicationNumberでの軽量クエリ（LIMIT 1）を投げる。
- * 3. 取得できた場合は `patents` へupsertし、そのpatentIdを返す
+ * 1. 表記をDBとBigQueryの形にそろえる。
+ * 2. `patents.publicationNumber` に既に一致する行があればそれを返す（BigQueryを叩かない）。
+ * 3. 無ければBigQueryへその番号だけの軽量クエリ（LIMIT 1）を投げる。
+ * 4. 取得できた場合は `patents` へupsertし、そのpatentIdを返す
  *    （`search-service.ts` の既存upsertパターンと同様、`publicationNumber` UNIQUE制約を
  *    conflict targetにして重複挿入を防ぐ）。
- * 4. BigQueryでも見つからない場合はnullを返す。
+ * 5. BigQueryでも見つからない場合はnullを返す。
  */
 export async function lookupPatentByPublicationNumber(
   publicationNumber: string,
 ): Promise<PatentLookupResult | null> {
   const { db } = await import("@/db/client");
+  const candidates = toPublicationNumberCandidates(publicationNumber);
 
   const existing = await db
     .select()
     .from(patents)
-    .where(eq(patents.publicationNumber, publicationNumber))
+    .where(inArray(patents.publicationNumber, candidates))
     .limit(1);
   if (existing[0]) {
     return { patentId: existing[0].id };
   }
 
-  const query = buildPatentLookupQuery(env.GCP_PROJECT_ID, env.BQ_DATASET, publicationNumber);
+  const query = buildPatentLookupQuery(env.GCP_PROJECT_ID, env.BQ_DATASET, candidates);
   const result = await runSearchQuery<PatentLookupRow>(query);
   const row = result.rows[0];
   if (!row) {

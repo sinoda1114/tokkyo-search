@@ -4,6 +4,7 @@ import { runSearch } from "@/features/patent-search/search-service";
 import { SearchValidationError } from "@/features/patent-search/errors";
 import { collectFieldErrors, searchRequestSchema } from "@/features/patent-search/validation";
 import { BigQueryCostLimitError } from "@/lib/bigquery/cost-guard";
+import { BigQueryTimeoutError } from "@/lib/bigquery/errors";
 import { RateLimitExceededError, checkRateLimit } from "@/lib/rate-limit";
 import { getRequestIp } from "@/lib/request-ip";
 
@@ -81,6 +82,9 @@ export async function POST(request: Request, { params }: RouteContext): Promise<
     }
     if (error instanceof SearchValidationError) {
       return NextResponse.json({ error: extractErrorMessage(error) }, { status: 400 });
+    }
+    if (error instanceof BigQueryTimeoutError) {
+      return NextResponse.json({ error: error.message }, { status: 504 });
     }
     return NextResponse.json({ error: "検索の実行に失敗しました" }, { status: 500 });
   }
