@@ -21,6 +21,7 @@ export interface RatePatentInput {
   caseId: string;
   patentId: string;
   status: CasePatentStatus;
+  /** 省略すると保存済みのコメントを変更しない。空文字を渡すと消す。 */
   comment?: string;
   exclusionReason?: string;
 }
@@ -35,7 +36,7 @@ export interface RatePatentInput {
 export async function ratePatent(input: RatePatentInput): Promise<void> {
   const parsed = ratePatentSchema.parse(input);
 
-  const comment = parsed.comment && parsed.comment.length > 0 ? parsed.comment : null;
+  const comment = parsed.comment || null;
   const exclusionReason = parsed.status === "excluded" ? (parsed.exclusionReason ?? null) : null;
 
   const { db } = await import("@/db/client");
@@ -52,7 +53,7 @@ export async function ratePatent(input: RatePatentInput): Promise<void> {
       target: [casePatents.caseId, casePatents.patentId],
       set: {
         status: sql`excluded.status`,
-        comment: sql`excluded.comment`,
+        ...(parsed.comment === undefined ? {} : { comment: sql`excluded.comment` }),
         exclusionReason: sql`excluded.exclusion_reason`,
         updatedAt: new Date(),
       },
