@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { buildAnalysisPrompt } from "./analysis";
 
+/** 「厳守事項」の見出しより後の行。本文や項目の説明に同じ語があっても数えないため。 */
+function rules(prompt: string): string[] {
+  return prompt.slice(prompt.indexOf("\n厳守事項:")).split("\n");
+}
+
 describe("buildAnalysisPrompt", () => {
   const basePatent = {
     title: "テスト特許",
@@ -26,15 +31,15 @@ describe("buildAnalysisPrompt", () => {
   });
 
   it("特許性・新規性・進歩性を断定しない制約を明記する", () => {
-    const prompt = buildAnalysisPrompt(basePatent);
-    expect(prompt).toContain("特許性");
-    expect(prompt).toContain("新規性");
-    expect(prompt).toContain("進歩性");
+    expect(rules(buildAnalysisPrompt(basePatent))).toContain(
+      "- 特許性・新規性・進歩性の評価や断定を一切行わないこと。",
+    );
   });
 
   it("推測・補完しない制約を明記する", () => {
-    const prompt = buildAnalysisPrompt(basePatent);
-    expect(prompt).toContain("推測");
+    const lines = rules(buildAnalysisPrompt(basePatent));
+    expect(lines).toContain("- 本文に書かれていない内容を推測・補完しないこと。");
+    expect(lines.join("\n")).toContain("提供された本文に明記されている内容のみを根拠とすること");
   });
 
   it("本文にない情報はnullとする制約を明記する", () => {
@@ -67,7 +72,7 @@ describe("buildAnalysisPrompt", () => {
       "searchCandidates",
       "citedReferences",
     ]) {
-      expect(prompt).toContain(field);
+      expect(prompt).toMatch(new RegExp(`^- ${field}: \\S`, "m"));
     }
   });
 });

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/db/client", async () => {
   const { createTestDb } = await import("@/db/test-utils");
@@ -7,8 +7,13 @@ vi.mock("@/db/client", async () => {
 });
 
 import { db } from "@/db/client";
+import { clearTestDb } from "@/db/test-utils";
 import { patents } from "@/db/schema";
 import { getPatentById } from "@/features/patents/queries";
+
+beforeEach(async () => {
+  await clearTestDb(db);
+});
 
 describe("getPatentById", () => {
   it("IDに一致する特許を返す", async () => {

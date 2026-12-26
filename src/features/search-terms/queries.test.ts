@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/db/client", async () => {
   const { createTestDb } = await import("@/db/test-utils");
@@ -8,11 +8,16 @@ vi.mock("@/db/client", async () => {
 
 import { getSearchTermsByCase } from "@/features/search-terms/queries";
 import { db } from "@/db/client";
+import { clearTestDb } from "@/db/test-utils";
 import { cases, searchTerms, searchTermTypeValues } from "@/db/schema";
 
 async function seedCase(caseId: string): Promise<void> {
   await db.insert(cases).values({ id: caseId, name: "テスト案件" });
 }
+
+beforeEach(async () => {
+  await clearTestDb(db);
+});
 
 describe("getSearchTermsByCase", () => {
   it("検索語が0件のとき、全termTypeキーを持つ空配列のオブジェクトを返す", async () => {

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/db/client", async () => {
   const { createTestDb } = await import("@/db/test-utils");
@@ -7,6 +7,7 @@ vi.mock("@/db/client", async () => {
 });
 
 import { db } from "@/db/client";
+import { clearTestDb } from "@/db/test-utils";
 import { cases, patents, searchResults, searchRunTerms, searchRuns, searchTerms } from "@/db/schema";
 import {
   getSearchResultsByRun,
@@ -18,6 +19,10 @@ import {
 async function seedCase(caseId: string): Promise<void> {
   await db.insert(cases).values({ id: caseId, name: "テスト案件" });
 }
+
+beforeEach(async () => {
+  await clearTestDb(db);
+});
 
 describe("getSearchRunsByCase", () => {
   it("案件に紐づく検索実行履歴を実行日時の降順で返す", async () => {

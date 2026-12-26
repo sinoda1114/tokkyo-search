@@ -46,12 +46,15 @@ describe("proxy (Basic Auth gate)", () => {
     expect(response.headers.get("WWW-Authenticate")).toContain("Basic");
   });
 
-  it("誤ったユーザー名/パスワードのとき401を返す", () => {
+  it.each([
+    ["パスワード", "admin", "wrong"],
+    ["ユーザー名", "wrong", "secret"],
+  ])("%sが誤っているとき401を返す", (_label, user, password) => {
     process.env.BASIC_AUTH_USER = "admin";
     process.env.BASIC_AUTH_PASSWORD = "secret";
 
     const response = proxy(
-      buildRequest({ authorization: basicAuthHeader("admin", "wrong") }),
+      buildRequest({ authorization: basicAuthHeader(user, password) }),
     );
 
     expect(response.status).toBe(401);

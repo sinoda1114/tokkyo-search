@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/db/client", async () => {
   const { createTestDb } = await import("@/db/test-utils");
@@ -8,7 +8,12 @@ vi.mock("@/db/client", async () => {
 
 import { logLlmCall } from "@/lib/llm-log";
 import { db } from "@/db/client";
+import { clearTestDb } from "@/db/test-utils";
 import { llmLogs } from "@/db/schema";
+
+beforeEach(async () => {
+  await clearTestDb(db);
+});
 
 describe("logLlmCall", () => {
   it("expansion呼び出しの内容をllm_logsに保存する", async () => {

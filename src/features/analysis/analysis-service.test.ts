@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/db/client", async () => {
   const { createTestDb } = await import("@/db/test-utils");
@@ -19,6 +19,7 @@ vi.mock("@/lib/gemini/client", () => ({
 }));
 
 import { db } from "@/db/client";
+import { clearTestDb } from "@/db/test-utils";
 import { patentAnalyses, patents } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { getOrRunAnalysis } from "@/features/analysis/analysis-service";
@@ -36,7 +37,8 @@ const sampleResult: AnalysisResult = {
   citedReferences: ["JP1999-000001A"],
 };
 
-beforeEach(() => {
+beforeEach(async () => {
+  await clearTestDb(db);
   analyzePatentMock.mockReset();
 });
 

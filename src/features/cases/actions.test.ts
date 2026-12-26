@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/db/client", async () => {
   const { createTestDb } = await import("@/db/test-utils");
@@ -8,6 +8,7 @@ vi.mock("@/db/client", async () => {
 
 import { createCase, deleteCase, updateCase, updateCaseMemo } from "@/features/cases/actions";
 import { db } from "@/db/client";
+import { clearTestDb } from "@/db/test-utils";
 import { casePatents, cases, llmLogs, patents, searchRuns, searchTerms } from "@/db/schema";
 import { eq } from "drizzle-orm";
 
@@ -18,6 +19,10 @@ function buildFormData(entries: Record<string, string>): FormData {
   }
   return formData;
 }
+
+beforeEach(async () => {
+  await clearTestDb(db);
+});
 
 describe("createCase", () => {
   it("案件名が空文字のときバリデーションエラーを返し、DBに保存しない", async () => {
