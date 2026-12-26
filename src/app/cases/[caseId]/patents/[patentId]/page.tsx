@@ -10,7 +10,6 @@ import { ClaimsSection } from "./claims-section";
 import { AnalysisSection } from "./analysis-section";
 import { EvaluationSection } from "./evaluation-section";
 
-// 特許詳細は請求項キャッシュ更新等を反映するため force-dynamic（キャッシュしない）。
 export const dynamic = "force-dynamic";
 
 interface PatentDetailPageProps {

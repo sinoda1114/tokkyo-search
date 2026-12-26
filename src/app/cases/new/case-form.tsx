@@ -24,7 +24,6 @@ export function CaseForm() {
   const technicalFieldRef = useRef<HTMLInputElement>(null);
   const memoRef = useRef<HTMLTextAreaElement>(null);
 
-  // 送信失敗時、最初にエラーがあるフィールドへフォーカスを移動する
   useEffect(() => {
     if (!state.errors) return;
 
@@ -39,7 +38,6 @@ export function CaseForm() {
     }
   }, [state]);
 
-  // 未保存の変更がある状態でのページ離脱に確認ダイアログを出す
   useEffect(() => {
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
       const form = formRef.current;

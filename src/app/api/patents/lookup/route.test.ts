@@ -75,7 +75,6 @@ describe("GET /api/patents/lookup", () => {
   it("同一IPからの短時間の連続リクエストが上限を超えた場合、429を返しlookupPatentByPublicationNumberを呼ばない", async () => {
     lookupPatentByPublicationNumberMock.mockResolvedValue({ patentId: "patent-1" });
 
-    // ルックアップエンドポイントの上限（1分間に10回）まではlookupPatentByPublicationNumberが呼ばれる。
     for (let i = 0; i < 10; i += 1) {
       const okResponse = await GET(
         buildRequest("http://localhost/api/patents/lookup?publicationNumber=JP2020-000001A"),

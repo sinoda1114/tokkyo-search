@@ -110,7 +110,6 @@ describe("POST /api/cases/[caseId]/expansions", () => {
     getCaseByIdMock.mockResolvedValue({ id: "case-1", technicalField: null });
     generateExpansionMock.mockResolvedValue({ terms: [] });
 
-    // 展開エンドポイントの上限（1分間に10回）まではgenerateExpansionが呼ばれる。
     for (let i = 0; i < 10; i += 1) {
       const okResponse = await POST(buildRequest({ terms: ["半導体"] }), buildContext("case-1"));
       expect(okResponse.status).toBe(200);

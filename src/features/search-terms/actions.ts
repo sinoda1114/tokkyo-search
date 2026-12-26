@@ -65,11 +65,6 @@ async function insertTerms(
   };
 }
 
-/**
- * ユーザーが入力した検索語を termType: "original", source: "user" として一括保存する。
- * 同一案件・同一テキストの重複（`search_terms_case_id_term_type_text_unique`）は無視する。
- * `@/db/client` は関数呼び出し時に遅延インポートする（他featureと同じパターン）。
- */
 export async function addSearchTerms(caseId: string, terms: string[]): Promise<SaveTermsResult> {
   return insertTerms(
     caseId,
@@ -84,14 +79,7 @@ export interface SelectedExpansionTerm {
   sourceTerm: string;
 }
 
-/**
- * `sourceTerm`（展開元の語テキスト）に一致する既存の`search_terms`行を同一案件内から探す。
- * 「概念グループ」は`parentTermId`をルート（`parentTermId`がnullの行）まで辿った先を指すため、
- * 展開元自体がすでに他の語の子（非ルート）であっても、その行のidをそのまま親として使う
- * （ルート解決は検索実行時 `search-service.ts` 側で行う）。
- * 同一テキストの行が複数見つかった場合はルート（`parentTermId`がnull）を優先し、
- * それでも複数あれば最も古い行を採用する。
- */
+/** 同じ語が複数あれば根の語、次に古い語を選ぶ。展開元が根でなくても、根は検索時にたどる。 */
 async function resolveParentIdsBySourceText(
   db: Db,
   caseId: string,
@@ -127,12 +115,6 @@ async function resolveParentIdsBySourceText(
   return parentIdByText;
 }
 
-/**
- * AI展開結果からユーザーが選んだ候補語を termType: 選択されたタイプ, source: "llm" として一括保存する。
- * 重複（同一案件・同一タイプ・同一テキスト）は無視する。
- * `sourceTerm`から解決できる既存の検索語があれば`parentTermId`として紐づけ、AND検索の
- * 概念グループを構成できるようにする（見つからない場合はnullのまま保存する）。
- */
 export async function saveSelectedExpansions(
   caseId: string,
   selected: SelectedExpansionTerm[],
@@ -192,12 +174,7 @@ export async function addResearchTerms(
   return { ok: true, ...result };
 }
 
-/**
- * 指定した検索語を削除する。`parentTermId`で本語を親として参照している子語（AI展開で
- * 増えた類義語等）はカスケードで一緒に削除する。`search_terms.parentTermId` にはDB側の
- * 外部キー制約を張っていないため、アプリケーション側で子を先に再帰的に削除してから
- * 本体を削除する。他案件の検索語IDを指定した場合は何もしない（caseIdの一致を必須とする）。
- */
+/** 検索語を、子孫ごと削除する。`parentTermId` には外部キーが無く、DB 側の連鎖削除が効かない。 */
 export async function deleteSearchTerm(caseId: string, termId: string): Promise<void> {
   const { db } = await import("@/db/client");
   const caseTerms = await db

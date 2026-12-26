@@ -6,7 +6,6 @@ describe("fetchProgressInfo", () => {
   let fetchSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
-    // 認証情報未設定（申請中）の状態を明示的に再現する。
     vi.stubEnv("JPO_API_USERNAME", "");
     vi.stubEnv("JPO_API_PASSWORD", "");
     fetchSpy = vi.spyOn(globalThis, "fetch");

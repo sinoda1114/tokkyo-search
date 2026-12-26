@@ -223,7 +223,6 @@ describe("POST /api/cases/[caseId]/search", () => {
     const buildLimitRequest = () =>
       buildRequest({ termIds: ["term-1"], dateFrom: "2000-01-01", dateTo: "2024-12-31" });
 
-    // 検索エンドポイントの上限（1分間に5回）まではrunSearchが呼ばれる。
     for (let i = 0; i < 5; i += 1) {
       runSearchMock.mockResolvedValueOnce({ searchRunId: `run-${i}`, resultCount: 0, bytesBilled: 0 });
       const okResponse = await POST(buildLimitRequest(), buildContext("case-1"));

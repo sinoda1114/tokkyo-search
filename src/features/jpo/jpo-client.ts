@@ -6,7 +6,7 @@ import { normalizeApplicationNumber } from "./normalize";
  * 特許庁「特許情報取得API」クライアント。
  *
  * 前提: 利用者は本APIの利用申請中であり、認証情報（JPO_API_USERNAME /
- * JPO_API_PASSWORD）は未取得（発行まで約1週間）。このモジュールは、認証情報が
+ * JPO_API_PASSWORD）は未取得（発行まで数営業日）。このモジュールは、認証情報が
  * 未設定でも他の機能に一切影響しないことを最優先要件として設計されている。
  * `isJpoEnabled()` が false の間は、このモジュールの公開関数はネットワーク呼び出しを
  * 一切行わず、即座に {@link JpoNotConfiguredError} を投げる。
@@ -15,8 +15,8 @@ import { normalizeApplicationNumber } from "./normalize";
  * （特許庁 総務部 総務課 情報技術統括室、別紙５「認証の手順について」）に基づく事実:
  * - トークン取得: POST、Header `Content-Type: application/x-www-form-urlencoded`、
  *   Body（urlencoded）に `grant_type=password`, `username=<ID>`, `password=<PW>`。
- * - レスポンス（JSON）: `access_token`, `expires_in`（秒, 実測1時間=3600）,
- *   `refresh_token`, `refresh_expires_in`（秒, 実測8時間=28800）, `token_type`。
+ * - レスポンス（JSON）: `access_token`, `expires_in`（秒）,
+ *   `refresh_token`, `refresh_expires_in`（秒）, `token_type`。
  * - トークン更新: POST 同一URL、Body に `grant_type=refresh_token`,
  *   `refresh_token=<取得済みrefresh_token>`。
  * - API呼び出し: GET、Header `Authorization: Bearer <access_token>`。
@@ -99,7 +99,6 @@ interface JpoTokenCache {
 
 let tokenCache: JpoTokenCache | null = null;
 
-/** テスト用: モジュール内のトークンキャッシュをリセットする。 */
 export function resetJpoTokenCacheForTesting(): void {
   tokenCache = null;
 }
@@ -168,27 +167,12 @@ async function getAccessToken(): Promise<string> {
   return tokenCache.accessToken;
 }
 
-/**
- * 特許経過情報。`raw` は特許庁APIの生レスポンス（jpoDataカラムにそのまま保存する想定）。
- */
 export interface JpoProgressInfo {
   applicationNumber: string;
   status: string | null;
   raw: unknown;
 }
 
-/**
- * 出願番号に基づき、特許経過情報を取得する。
- *
- * `isJpoEnabled()` が false の場合（＝申請中で認証情報未設定の場合）は、
- * ネットワーク呼び出しを一切行わずに {@link JpoNotConfiguredError} を投げる。
- *
- * @throws {JpoNotConfiguredError} 認証情報が未設定の場合。
- * @throws {JpoRequestError} トークン取得パス未設定、HTTPリクエスト失敗、
- *   レスポンス形式不正など、リクエストを完了できない場合。
- * @throws {Error} `applicationNumber` が出願番号として妥当な形式でない場合
- *   （{@link normalizeApplicationNumber} 参照）。
- */
 export async function fetchProgressInfo(applicationNumber: string): Promise<JpoProgressInfo> {
   if (!isJpoEnabled()) {
     throw new JpoNotConfiguredError();
@@ -215,11 +199,7 @@ export async function fetchProgressInfo(applicationNumber: string): Promise<JpoP
 
   const raw: unknown = await response.json();
 
-  // TODO: 経過情報レスポンス内の「審査ステータス」に相当するフィールド名は、
-  // 一次資料（特許情報取得API仕様書 / XMLタグ構造仕様書）でのみ正確に確認できるが、
-  // 本実装時点ではアクセスできなかった。断定的な解析は行わず、生レスポンスの
-  // 保存（jpoDataカラム相当）のみ行う。認証情報取得後、実レスポンスのサンプルを
-  // 取得したうえで、正しいフィールド名を用いた解析処理をここに実装すること。
+  // 審査ステータスの項目名は未確認。認証情報の取得後、実際の応答を見てから解析を足す。
   return {
     applicationNumber: normalizedApplicationNumber,
     status: null,

@@ -3,7 +3,9 @@ import { nanoid } from "nanoid";
 import { env } from "@/lib/env";
 import { cases, patents, searchResults, searchRunTerms, searchRuns, searchTerms } from "@/db/schema";
 import { runSearchQuery } from "@/lib/bigquery/client";
+import { normalizeBigQueryDate, type BigQueryDateLike } from "@/lib/bigquery/date";
 import { BigQueryCostLimitError } from "@/lib/bigquery/cost-guard";
+import { resolveRootId } from "@/features/search-terms/term-root";
 import { buildSearchQuery, type SearchConditions } from "./query-builder";
 import { BigQueryTimeoutError } from "@/lib/bigquery/errors";
 import { SearchValidationError } from "./errors";
@@ -29,10 +31,6 @@ export interface RunSearchResult {
   bytesBilled: number;
 }
 
-/** BigQueryのDATE型は `{ value: string }` 形式で返る場合がある（プレーン文字列の場合もある）。 */
-type BigQueryDateLike = string | { value: string } | null | undefined;
-
-/** BigQueryクエリ結果1行の形（`query-builder.ts` の `SEARCH_COLUMNS` と対応する）。 */
 interface PublicationRow {
   publication_number: string;
   application_number: string | null;
@@ -46,46 +44,14 @@ interface PublicationRow {
   ipc_codes: string[] | null;
   cpc_codes: string[] | null;
   cited_publications: string[] | null;
-  /** LIMIT適用前の総ヒット件数（`query-builder.ts`のCOUNT(*) OVER()ウィンドウ関数で取得）。 */
   total_match_count: number;
 }
 
-function normalizeBigQueryDate(value: BigQueryDateLike): string | null {
-  if (!value) return null;
-  if (typeof value === "string") return value;
-  if (typeof value === "object" && typeof value.value === "string") return value.value;
-  return null;
-}
-
-/** テキストに実際に含まれる検索語だけを抽出する（表示用の「使用検索語」情報として保存する）。 */
 function findMatchedTerms(row: PublicationRow, termTexts: string[]): string[] {
   const haystack = normalizeForMatch(`${row.title_ja ?? ""} ${row.abstract_ja ?? ""}`);
   return termTexts.filter((term) => haystack.includes(normalizeForMatch(term)));
 }
 
-/**
- * `parentTermId`をルート（`parentTermId`がnullの行）まで辿り、そのルートのidを返す。
- * `allTermsById`には案件内の全検索語を渡すこと（選択されていない親を辿るために必要）。
- * 循環参照（データ不整合）が万一あってもハングしないよう既訪問idはガードする。
- */
-function resolveRootId(term: SearchTermRow, allTermsById: Map<string, SearchTermRow>): string {
-  let current: SearchTermRow = term;
-  const visited = new Set<string>([current.id]);
-  while (current.parentTermId) {
-    const parent = allTermsById.get(current.parentTermId);
-    if (!parent || visited.has(parent.id)) {
-      break;
-    }
-    visited.add(parent.id);
-    current = parent;
-  }
-  return current.id;
-}
-
-/**
- * 選択された検索語（`orderedTerms`）を概念グループ（ルートが同じもの同士）にまとめる。
- * グループの順序・グループ内の語の順序は、いずれも`orderedTerms`の並び順（＝選択順）に従う。
- */
 function groupTermsByRoot(
   orderedTerms: SearchTermRow[],
   allTermsById: Map<string, SearchTermRow>,
@@ -105,15 +71,6 @@ function groupTermsByRoot(
   return groupOrder.map((rootId) => textsByRootId.get(rootId)!);
 }
 
-/**
- * 案件・検索語・検索条件からBigQuery検索を実行し、結果をDBへ保存する。
- *
- * 処理の流れ:
- * 1. termIdsから実際の検索語テキストを解決する（caseIdに紐づかないIDは無視する）。
- * 2. query-builderでBigQuery向けクエリを組み立てる。
- * 3. 実行する。失敗したときは searchRuns に status: "error" で保存し、エラーを再送出する。
- * 4. 成功時は結果行を patents へupsertし、searchRuns/searchRunTerms/searchResults を保存する。
- */
 export async function runSearch(input: RunSearchInput): Promise<RunSearchResult> {
   const { db } = await import("@/db/client");
 
@@ -124,7 +81,6 @@ export async function runSearch(input: RunSearchInput): Promise<RunSearchResult>
   const termsByCase = termRows.filter((term) => term.caseId === input.caseId);
   const termById = new Map(termsByCase.map((term) => [term.id, term]));
 
-  // 入力された termIds の順序を保つ（BigQueryクエリの検索語パターン組み立て順に影響するため）。
   const orderedTerms = Array.from(new Set(input.termIds))
     .map((id) => termById.get(id))
     .filter((term): term is (typeof termsByCase)[number] => term !== undefined);
@@ -135,8 +91,7 @@ export async function runSearch(input: RunSearchInput): Promise<RunSearchResult>
     );
   }
 
-  // グループ化（AND検索）のためには、選択されていない語であっても親を辿れる必要があるため、
-  // 案件内の全検索語を別途取得する（選択語だけでは親が欠けて根まで辿れない場合がある）。
+  // 選択されていない親もたどれるように、案件の全検索語を読む。
   const allCaseTerms = await db
     .select()
     .from(searchTerms)
@@ -206,8 +161,6 @@ export async function runSearch(input: RunSearchInput): Promise<RunSearchResult>
       }
     }
 
-    // total_match_countはLIMIT適用前の全体件数（COUNT(*) OVER()）。件数だけの再クエリは発行せず、
-    // 本体検索と同じ1回のBigQueryクエリで取得した値をそのまま使う。結果0件のときは0とする。
     const totalMatchCount = rows[0]?.total_match_count ?? 0;
     const conditionsWithTotal: SearchConditions = { ...conditions, totalMatchCount };
 

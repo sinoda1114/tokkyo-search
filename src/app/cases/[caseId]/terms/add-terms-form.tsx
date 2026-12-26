@@ -12,7 +12,6 @@ interface AddTermsFormProps {
 
 const SAVE_ERROR_MESSAGE = "検索語の登録に失敗しました。もう一度お試しください。";
 
-/** カンマ・読点・改行区切りの入力を検索語の配列に分割する。 */
 function splitTerms(raw: string): string[] {
   return raw
     .split(/[,，、､\n]/)

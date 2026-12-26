@@ -4,21 +4,10 @@ import { patents } from "@/db/schema";
 import { runSearchQuery } from "@/lib/bigquery/client";
 import { buildClaimsLookupQuery } from "@/features/patent-search/query-builder";
 
-/** `buildClaimsLookupQuery` の結果1行の形。 */
 interface ClaimsLookupRow {
   claims_ja: string | null;
 }
 
-/**
- * 特許の請求項全文（claims_ja）を取得する。
- *
- * 処理の流れ:
- * 1. `patents.claimsText` が既に保存されていればそれをそのまま返す（BigQueryを叩かない）。
- * 2. なければBigQueryへ軽量クエリ（claims_jaのみ）を発行し、取得できたら
- *    `patents.claimsText` を更新してから返す。
- * 3. 取得できなかった場合（該当データなし、またはclaims_jaがnull）はnullを返し、
- *    DBは更新しない（次回また取得を試せるようにするため）。
- */
 export async function fetchAndCacheClaims(patentId: string): Promise<string | null> {
   const { db } = await import("@/db/client");
 

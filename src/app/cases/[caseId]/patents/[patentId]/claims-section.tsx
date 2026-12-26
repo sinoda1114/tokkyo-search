@@ -12,15 +12,7 @@ interface ClaimsSectionProps {
   initialClaimsText: string | null;
 }
 
-/**
- * 請求項セクション。
- * `claimsText` が未取得の場合はボタンを表示し、押下時にServer Action経由で
- * BigQueryから請求項全文を取得する（取得成功時はDB側にもキャッシュされる）。
- *
- * 請求項が新たに取得できた場合は `router.refresh()` でページのServer Component部分
- * （`page.tsx`）を再取得する。これにより兄弟コンポーネントの `AnalysisSection` が
- * 最新の `hasClaimsText` を受け取り、「請求項を含めて解析し直せます」の案内を出せるようになる。
- */
+/** 取得後の `router.refresh()` で、隣の `AnalysisSection` が請求項を含む再解析を案内できるようになる。 */
 export function ClaimsSection({ patentId, initialClaimsText }: ClaimsSectionProps) {
   const router = useRouter();
   const [claimsText, setClaimsText] = useState(initialClaimsText);

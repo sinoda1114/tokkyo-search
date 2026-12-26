@@ -20,7 +20,6 @@ import { CaseEditForm } from "./case-edit-form";
 import { CaseMemoEditor } from "./case-memo-editor";
 import { LlmLogsSection } from "./llm-logs-section";
 
-/** 検索語プレビューとして表示する件数の上限。 */
 const SEARCH_TERM_PREVIEW_LIMIT = 8;
 
 /** 画面に並べる件数の上限。すべてはCSVエクスポートで確認できる。 */
@@ -31,7 +30,6 @@ function formatBytesBilled(bytes: number | null): string {
   return formatBytesBilledBase(bytes, "-");
 }
 
-/** 評価済み特許をstatus別（重要→参考→対象外）にグルーピングする。 */
 function groupByStatus(
   items: EvaluatedPatentItem[],
 ): Record<CasePatentStatus, EvaluatedPatentItem[]> {
@@ -45,7 +43,6 @@ function groupByStatus(
   return grouped;
 }
 
-// 案件詳細は都度DBの最新状態を反映するため force-dynamic（キャッシュしない）。
 export const dynamic = "force-dynamic";
 
 interface CaseDetailPageProps {

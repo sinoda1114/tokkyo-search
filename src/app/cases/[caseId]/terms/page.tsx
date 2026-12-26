@@ -7,7 +7,6 @@ import { TermList } from "./term-list";
 import { ExpansionPanel } from "./expansion-panel";
 import { SearchExecutionPanel } from "./search-execution-panel";
 
-// 検索語は都度DBの最新状態を反映するため force-dynamic（キャッシュしない）。
 export const dynamic = "force-dynamic";
 
 interface TermsPageProps {

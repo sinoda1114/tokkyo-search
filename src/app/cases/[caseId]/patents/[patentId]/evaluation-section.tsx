@@ -10,12 +10,6 @@ interface EvaluationSectionProps {
   initialExclusionReason?: string | null;
 }
 
-/**
- * 特許詳細画面用の評価セクション。
- * ボタン群・対象外理由入力・コメント入力のロジックは検索結果一覧と共通の
- * `EvaluationControl`（`runs/[runId]/evaluation-control.tsx`）を再利用し、
- * ここでは見出し付きセクションとしてラップするだけに留める。
- */
 export function EvaluationSection({
   caseId,
   patentId,

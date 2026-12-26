@@ -28,9 +28,9 @@ describe("normalizeApplicationNumber", () => {
   });
 
   it("様々な種類のハイフン・ダッシュ文字を除去する", () => {
-    expect(normalizeApplicationNumber("2020‐123456")).toBe("2020123456"); // U+2010 HYPHEN
-    expect(normalizeApplicationNumber("2020–123456")).toBe("2020123456"); // U+2013 EN DASH
-    expect(normalizeApplicationNumber("2020−123456")).toBe("2020123456"); // U+2212 MINUS SIGN
+    expect(normalizeApplicationNumber("2020\u2010123456")).toBe("2020123456");
+    expect(normalizeApplicationNumber("2020\u2013123456")).toBe("2020123456");
+    expect(normalizeApplicationNumber("2020\u2212123456")).toBe("2020123456");
   });
 
   it("冪等性: 正規化済みの文字列を再度正規化しても変わらない", () => {

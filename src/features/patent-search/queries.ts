@@ -31,14 +31,12 @@ export async function getSearchRunsByCase(
   return limit === undefined ? query : query.limit(limit);
 }
 
-/** IDで検索実行を1件取得する。存在しない場合はundefinedを返す。 */
 export async function getSearchRunById(searchRunId: string): Promise<SearchRunRow | undefined> {
   const { db } = await import("@/db/client");
   const rows = await db.select().from(searchRuns).where(eq(searchRuns.id, searchRunId)).limit(1);
   return rows[0];
 }
 
-/** 検索実行に紐づく検索結果を、patentsとJOINしてrank順に取得する。 */
 export async function getSearchResultsByRun(searchRunId: string): Promise<SearchResultItem[]> {
   const { db } = await import("@/db/client");
   return db

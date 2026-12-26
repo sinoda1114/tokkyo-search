@@ -3,7 +3,6 @@ import { getPatentById } from "@/features/patents/queries";
 import { getOrRunAnalysis } from "@/features/analysis/analysis-service";
 import { rejectCrossSite, rejectTooManyRequests } from "@/lib/api-guard";
 
-// Gemini呼び出しを伴うため常に動的に実行する（ビルド時の静的評価・キャッシュ対象にしない）。
 export const dynamic = "force-dynamic";
 
 // force=trueで再実行するとGemini呼び出しが発生するため、同一IPからの連打を抑制する。
@@ -21,10 +20,6 @@ function isForceRequestBody(value: unknown): value is ForceRequestBody {
   return typeof value === "object" && value !== null;
 }
 
-/**
- * `force` 指定をクエリパラメータ（`?force=true`）またはJSONボディ（`{"force":true}`）から読み取る。
- * ボディが空・JSONとして不正な場合はforceなし扱いにする（エラーにしない）。
- */
 async function resolveForce(request: Request): Promise<boolean> {
   const url = new URL(request.url);
   if (url.searchParams.get("force") === "true") {
@@ -44,21 +39,13 @@ async function resolveForce(request: Request): Promise<boolean> {
   }
 }
 
-/**
- * `caseId` をURLのクエリパラメータ（`?caseId=...`）から読み取る。
- * どの案件の詳細画面から実行された解析かを `llm_logs.caseId` に残すために使う
- * （案件詳細のAI送受信ログ一覧は `caseId` 一致で抽出するため、これがないと表示されない）。
- */
+/** この ID を渡さないと、案件詳細の AI 送受信ログに解析が出ない。 */
 function resolveCaseId(request: Request): string | undefined {
   const url = new URL(request.url);
   const caseId = url.searchParams.get("caseId");
   return caseId && caseId.trim() !== "" ? caseId : undefined;
 }
 
-/**
- * 特許のAI解析を実行（または既存結果を再利用）し、結果をJSONで返す。
- * 実際の再利用・保存の判断は `getOrRunAnalysis` に委譲する。
- */
 export async function POST(request: Request, { params }: RouteContext): Promise<Response> {
   const crossSite = rejectCrossSite(request);
   if (crossSite) {
