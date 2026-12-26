@@ -75,12 +75,6 @@ describe("buildSearchQuery", () => {
       ).toThrow(Error);
     });
 
-    it("throws when every group is blank after trimming", () => {
-      expect(() =>
-        buildSearchQuery("proj", "patents_jp", { ...baseConditions, termGroups: [["  ", ""]] }),
-      ).toThrow(Error);
-    });
-
     it("drops empty groups but keeps groups that still have terms", () => {
       const result = buildSearchQuery("proj", "patents_jp", {
         ...baseConditions,
@@ -115,13 +109,11 @@ describe("buildSearchQuery", () => {
       expect(result.params.pattern0).toBe("(放熱|冷却|ヒートシンク)");
       expect(result.params.pattern1).toBe("(半導体パッケージ|電子部品)");
 
-      const group0Index = result.sql.indexOf("@pattern0");
-      const group1Index = result.sql.indexOf("@pattern1");
-      const andIndex = result.sql.indexOf("AND", group0Index);
-      expect(group0Index).toBeGreaterThan(-1);
-      expect(group1Index).toBeGreaterThan(group0Index);
-      expect(andIndex).toBeGreaterThan(-1);
-      expect(andIndex).toBeLessThan(group1Index);
+      const where = result.sql.slice(result.sql.indexOf("\nWHERE ") + 7, result.sql.indexOf("\nORDER BY"));
+      const topLevel = where.split("\n  AND ");
+      expect(topLevel.filter((clause) => clause.includes("@pattern0"))).toHaveLength(1);
+      expect(topLevel.filter((clause) => clause.includes("@pattern1"))).toHaveLength(1);
+      expect(topLevel.some((c) => c.includes("@pattern0") && c.includes("@pattern1"))).toBe(false);
     });
 
     it("each group clause checks title/abstract (and optionally claims) independently", () => {

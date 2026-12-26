@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/db/client", async () => {
   const { createTestDb } = await import("@/db/test-utils");
@@ -19,6 +19,7 @@ vi.mock("@/lib/bigquery/client", () => ({
 }));
 
 import { db } from "@/db/client";
+import { clearTestDb } from "@/db/test-utils";
 import { patents } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import {
@@ -44,7 +45,8 @@ function buildLookupRow(overrides: Record<string, unknown> = {}) {
   };
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  await clearTestDb(db);
   runSearchQueryMock.mockReset();
 });
 
@@ -134,24 +136,27 @@ describe("lookupPatentByPublicationNumber", () => {
     expect(rows).toHaveLength(0);
   });
 
-  it("既存特許（publicationNumberが一致）に対しては重複挿入せず、既存idを維持したまま更新する", async () => {
-    await db.insert(patents).values({
-      id: "existing-id-2",
-      publicationNumber: "JP2020-000002A",
-      title: "旧タイトル",
-    });
-    runSearchQueryMock.mockResolvedValue({
-      rows: [
-        buildLookupRow({ publication_number: "JP2020-000002A", title_ja: "新タイトル" }),
-      ],
-      totalBytesProcessed: 10,
+  it("問い合わせ中に同じ特許が登録された場合、重複挿入せず既存idを維持したまま更新する", async () => {
+    runSearchQueryMock.mockImplementation(async () => {
+      await db.insert(patents).values({
+        id: "existing-id-2",
+        publicationNumber: "JP2020-000002A",
+        title: "旧タイトル",
+      });
+      return {
+        rows: [buildLookupRow({ publication_number: "JP2020-000002A", title_ja: "新タイトル" })],
+        totalBytesProcessed: 10,
+      };
     });
 
-    // このケースは通常patentsの事前チェックでヒットしBigQueryを呼ばないが、
-    // upsertのonConflictDoUpdate側の安全性（IDが維持されること）を明示的に検証する。
     const result = await lookupPatentByPublicationNumber("JP2020-000002A");
 
     expect(result).toEqual({ patentId: "existing-id-2" });
-    expect(runSearchQueryMock).not.toHaveBeenCalled();
+    const rows = await db
+      .select()
+      .from(patents)
+      .where(eq(patents.publicationNumber, "JP2020-000002A"));
+    expect(rows).toHaveLength(1);
+    expect(rows[0].title).toBe("新タイトル");
   });
 });

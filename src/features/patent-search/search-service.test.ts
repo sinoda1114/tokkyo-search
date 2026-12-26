@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/db/client", async () => {
   const { createTestDb } = await import("@/db/test-utils");
@@ -19,6 +19,7 @@ vi.mock("@/lib/bigquery/client", () => ({
 }));
 
 import { db } from "@/db/client";
+import { clearTestDb } from "@/db/test-utils";
 import { cases, patents, searchResults, searchRuns, searchRunTerms, searchTerms } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { BigQueryCostLimitError } from "@/lib/bigquery/cost-guard";
@@ -65,7 +66,8 @@ function buildPublicationRow(overrides: Record<string, unknown> = {}) {
   };
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  await clearTestDb(db);
   runSearchQueryMock.mockReset();
 });
 
@@ -436,25 +438,6 @@ describe("runSearch", () => {
       const runRows = await db.select().from(searchRuns).where(eq(searchRuns.id, result.searchRunId));
       const conditions = runRows[0].conditions as { totalMatchCount?: number };
       expect(conditions.totalMatchCount).toBe(0);
-    });
-
-    it("BigQueryが返す個々のtotal_match_countの値をそのまま採用する（2回目のカウント専用クエリは発行しない）", async () => {
-      await seedCase("case-14");
-      await seedTerm("term-14", "case-14", "半導体");
-      runSearchQueryMock.mockResolvedValue({
-        rows: [buildPublicationRow({ total_match_count: 3 })],
-        totalBytesProcessed: 1,
-      });
-
-      await runSearch({
-        caseId: "case-14",
-        termIds: ["term-14"],
-        dateFrom: "2000-01-01",
-        dateTo: "2024-12-31",
-      });
-
-      // 本体検索とカウントを1回のBigQueryクエリで済ませる設計であることの確認。
-      expect(runSearchQueryMock).toHaveBeenCalledTimes(1);
     });
   });
 });

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/db/client", async () => {
   const { createTestDb } = await import("@/db/test-utils");
@@ -19,12 +19,14 @@ vi.mock("@/lib/bigquery/client", () => ({
 }));
 
 import { db } from "@/db/client";
+import { clearTestDb } from "@/db/test-utils";
 import { patents } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { buildClaimsLookupQuery } from "@/features/patent-search/query-builder";
 import { fetchAndCacheClaims } from "@/features/patents/claims-service";
 
-beforeEach(() => {
+beforeEach(async () => {
+  await clearTestDb(db);
   runSearchQueryMock.mockReset();
 });
 

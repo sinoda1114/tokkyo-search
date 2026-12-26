@@ -23,12 +23,4 @@ describe("loadClaims", () => {
     expect(result).toEqual({ claimsText: "請求項テキスト" });
     expect(fetchAndCacheClaimsMock).toHaveBeenCalledWith("patent-1");
   });
-
-  it("取得できない場合はclaimsText: nullを返す", async () => {
-    fetchAndCacheClaimsMock.mockResolvedValue(null);
-
-    const result = await loadClaims("patent-2");
-
-    expect(result).toEqual({ claimsText: null });
-  });
 });

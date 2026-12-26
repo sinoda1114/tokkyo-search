@@ -11,3 +11,10 @@ export async function createTestDb() {
 }
 
 export type TestDb = Awaited<ReturnType<typeof createTestDb>>;
+
+/** 1つのDBを共有するテストが互いの行に影響されないよう、全テーブルを空にする。 */
+export async function clearTestDb(db: TestDb): Promise<void> {
+  await db.delete(schema.llmLogs);
+  await db.delete(schema.cases);
+  await db.delete(schema.patents);
+}

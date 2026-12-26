@@ -1,7 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatBytesBilled, formatDateTime } from "./format";
 
 describe("formatDateTime", () => {
+  beforeEach(() => {
+    vi.stubEnv("TZ", "UTC");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("実行環境のシステムタイムゾーンに関わらず、常にJST（UTC+9）で表示する", () => {
     // UTC 2026-07-16T19:46:58 は JST（UTC+9）で 2026-07-17 04:46:58 になる。
     const utcDate = new Date(Date.UTC(2026, 6, 16, 19, 46, 58));

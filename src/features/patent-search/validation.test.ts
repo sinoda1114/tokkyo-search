@@ -76,7 +76,12 @@ describe("collectFieldErrors", () => {
     expect(result.success).toBe(false);
     if (!result.success) {
       const fieldErrors = collectFieldErrors(result.error);
-      expect(Object.keys(fieldErrors).sort()).toEqual(["dateFrom", "dateTo", "termIds"]);
+      // 空文字の日付は「未指定」と「形式が不正」の両方に当たる。
+      expect(fieldErrors).toEqual({
+        termIds: "検索語を1件以上選択してください",
+        dateFrom: "検索対象期間の開始日を指定してください",
+        dateTo: "検索対象期間の終了日を指定してください",
+      });
     }
   });
 });

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/db/client", async () => {
   const { createTestDb } = await import("@/db/test-utils");
@@ -8,7 +8,12 @@ vi.mock("@/db/client", async () => {
 
 import { getCaseById, getCases } from "@/features/cases/queries";
 import { db } from "@/db/client";
+import { clearTestDb } from "@/db/test-utils";
 import { cases } from "@/db/schema";
+
+beforeEach(async () => {
+  await clearTestDb(db);
+});
 
 describe("getCases", () => {
   it("案件が0件のとき空配列を返す", async () => {

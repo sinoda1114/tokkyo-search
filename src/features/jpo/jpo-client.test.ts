@@ -22,7 +22,8 @@ describe("fetchProgressInfo", () => {
   });
 
   it("認証情報が未設定の場合、ネットワーク呼び出しを一切行わない", async () => {
-    await expect(fetchProgressInfo("2020-123456")).rejects.toThrow();
+    // 出願番号の形式検査よりも先に止まることを、不正な番号でも同じエラーになることで確かめる。
+    await expect(fetchProgressInfo("不正な番号")).rejects.toThrow(JpoNotConfiguredError);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 

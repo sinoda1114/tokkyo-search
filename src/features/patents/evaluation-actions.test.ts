@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/db/client", async () => {
   const { createTestDb } = await import("@/db/test-utils");
@@ -8,6 +8,7 @@ vi.mock("@/db/client", async () => {
 
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db/client";
+import { clearTestDb } from "@/db/test-utils";
 import { cases, casePatents, patents } from "@/db/schema";
 import { ratePatent } from "@/features/patents/evaluation-actions";
 
@@ -23,6 +24,10 @@ async function findEvaluation(caseId: string, patentId: string) {
     .where(and(eq(casePatents.caseId, caseId), eq(casePatents.patentId, patentId)));
   return rows[0];
 }
+
+beforeEach(async () => {
+  await clearTestDb(db);
+});
 
 describe("ratePatent", () => {
   it("statusがexcludedでexclusionReason未入力のときバリデーションエラーになりDBに保存しない", async () => {
@@ -168,10 +173,12 @@ describe("ratePatent", () => {
   it("caseIdが空文字のときバリデーションエラーになる", async () => {
     await expect(
       ratePatent({ caseId: "", patentId: "patent-7", status: "reference" }),
-    ).rejects.toThrow();
+    ).rejects.toThrow("caseIdは必須です");
   });
 
   it("commentが2001文字のときバリデーションエラーになる", async () => {
+    await seedCaseAndPatent("case-8", "patent-8");
+
     await expect(
       ratePatent({
         caseId: "case-8",
@@ -179,6 +186,6 @@ describe("ratePatent", () => {
         status: "reference",
         comment: "あ".repeat(2001),
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow("コメントは2000文字以内で入力してください");
   });
 });

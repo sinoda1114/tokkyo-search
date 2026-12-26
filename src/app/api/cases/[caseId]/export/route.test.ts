@@ -181,6 +181,9 @@ describe("GET /api/cases/[caseId]/export", () => {
     expect(text).toContain("失敗");
     expect(text).toContain("テスト株式会社");
     expect(text).toContain("H01L");
-    expect(text).toMatch(/3/);
+    const [firstRun] = text.split("\r\n").filter((line) => line.startsWith("2024/5/1 "));
+    expect(firstRun).toBe(
+      "2024/5/1 10:00:00,成功,3,放熱構造、放熱機構,期間: 2019-01-01〜2021-01-01; 請求項検索: あり; 出願人: テスト株式会社; IPC: H01L",
+    );
   });
 });
