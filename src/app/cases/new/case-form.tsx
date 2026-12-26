@@ -61,7 +61,13 @@ export function CaseForm() {
   }, []);
 
   return (
-    <Form ref={formRef} action={formAction} className="flex flex-col gap-6">
+    <Form
+      ref={formRef}
+      action={formAction}
+      // 既定の "native" では、サーバーが返したエラーが残っている間ブラウザが送信を止め、直しても再送信できない。
+      validationBehavior="aria"
+      className="flex flex-col gap-6"
+    >
       <Alert status="warning">
         <Alert.Content>
           <Alert.Title>入力時の注意</Alert.Title>
