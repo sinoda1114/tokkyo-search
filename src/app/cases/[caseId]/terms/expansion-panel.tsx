@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Button, Checkbox, Heading, Label, Paragraph, Spinner } from "@heroui/react";
 import { saveSelectedExpansions, type SelectedExpansionTerm } from "@/features/search-terms/actions";
+import { describeSavedTerms } from "@/features/search-terms/save-result-message";
 import { TERM_TYPE_LABELS } from "@/features/search-terms/term-type-labels";
 import type { ExpansionTermType } from "@/lib/gemini/schemas";
 
@@ -121,10 +122,14 @@ export function ExpansionPanel({ caseId, originalTerms, technicalField }: Expans
     }
 
     startSaveTransition(async () => {
-      const result = await saveSelectedExpansions(caseId, selected);
-      setSaveMessage(`${result.insertedCount}件の検索語を保存しました。`);
-      setFetchState({ status: "idle" });
-      router.refresh();
+      try {
+        const result = await saveSelectedExpansions(caseId, selected);
+        setSaveMessage(describeSavedTerms(result));
+        setFetchState({ status: "idle" });
+        router.refresh();
+      } catch {
+        setSaveMessage("検索語の保存に失敗しました。もう一度お試しください。");
+      }
     });
   }
 

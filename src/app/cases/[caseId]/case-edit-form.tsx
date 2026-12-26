@@ -2,9 +2,12 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { z } from "zod";
 import { Alert, Button, Heading, Input, Label, TextField } from "@heroui/react";
 import { deleteCase, updateCase } from "@/features/cases/actions";
+import { useUnsavedChangesWarning } from "@/lib/use-unsaved-changes-warning";
+
+const SAVE_ERROR_MESSAGE = "案件情報の保存に失敗しました。もう一度お試しください。";
+const DELETE_ERROR_MESSAGE = "案件の削除に失敗しました。もう一度お試しください。";
 
 interface CaseEditFormProps {
   caseId: string;
@@ -17,13 +20,6 @@ interface CaseEditFormProps {
 function isRedirectError(error: unknown): boolean {
   const digest = (error as { digest?: unknown } | null)?.digest;
   return typeof digest === "string" && digest.startsWith("NEXT_REDIRECT");
-}
-
-function extractErrorMessage(error: unknown): string {
-  if (error instanceof z.ZodError) {
-    return error.issues[0]?.message ?? "案件情報の保存に失敗しました。";
-  }
-  return error instanceof Error ? error.message : "案件情報の保存に失敗しました。";
 }
 
 /**
@@ -51,6 +47,13 @@ export function CaseEditForm({
   const [isSaving, startSaveTransition] = useTransition();
   const [isDeleting, startDeleteTransition] = useTransition();
 
+  useUnsavedChangesWarning(
+    isEditing &&
+      (draftName !== name ||
+        draftReferenceNumber !== referenceNumber ||
+        draftTechnicalField !== technicalField),
+  );
+
   function handleEdit() {
     setDraftName(name);
     setDraftReferenceNumber(referenceNumber);
@@ -68,18 +71,22 @@ export function CaseEditForm({
     setErrorMessage(null);
     startSaveTransition(async () => {
       try {
-        await updateCase(caseId, {
+        const result = await updateCase(caseId, {
           name: draftName,
           referenceNumber: draftReferenceNumber,
           technicalField: draftTechnicalField,
         });
+        if (!result.ok) {
+          setErrorMessage(result.message);
+          return;
+        }
         setName(draftName.trim());
         setReferenceNumber(draftReferenceNumber.trim());
         setTechnicalField(draftTechnicalField.trim());
         setIsEditing(false);
         router.refresh();
-      } catch (error: unknown) {
-        setErrorMessage(extractErrorMessage(error));
+      } catch {
+        setErrorMessage(SAVE_ERROR_MESSAGE);
       }
     });
   }
@@ -102,7 +109,7 @@ export function CaseEditForm({
           router.push("/cases");
           return;
         }
-        setErrorMessage(extractErrorMessage(error));
+        setErrorMessage(DELETE_ERROR_MESSAGE);
       }
     });
   }
@@ -175,7 +182,6 @@ export function CaseEditForm({
       {errorMessage ? (
         <Alert status="danger">
           <Alert.Content>
-            <Alert.Title>案件情報を保存できませんでした</Alert.Title>
             <Alert.Description>{errorMessage}</Alert.Description>
           </Alert.Content>
         </Alert>

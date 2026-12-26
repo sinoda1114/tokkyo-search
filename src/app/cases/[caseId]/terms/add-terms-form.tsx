@@ -4,15 +4,18 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Button, Heading, Label, TextArea, TextField } from "@heroui/react";
 import { addSearchTerms } from "@/features/search-terms/actions";
+import { describeSavedTerms } from "@/features/search-terms/save-result-message";
 
 interface AddTermsFormProps {
   caseId: string;
 }
 
+const SAVE_ERROR_MESSAGE = "検索語の登録に失敗しました。もう一度お試しください。";
+
 /** カンマ・読点・改行区切りの入力を検索語の配列に分割する。 */
 function splitTerms(raw: string): string[] {
   return raw
-    .split(/[,、\n]/)
+    .split(/[,，、､\n]/)
     .map((term) => term.trim())
     .filter((term) => term.length > 0);
 }
@@ -36,16 +39,17 @@ export function AddTermsForm({ caseId }: AddTermsFormProps) {
     }
 
     startTransition(async () => {
-      const result = await addSearchTerms(caseId, terms);
-      setMessage({
-        type: "success",
-        text:
-          result.insertedCount > 0
-            ? `${result.insertedCount}件の検索語を登録しました。`
-            : "入力された検索語はすでに登録済みでした。",
-      });
-      setValue("");
-      router.refresh();
+      try {
+        const result = await addSearchTerms(caseId, terms);
+        setMessage({
+          type: result.tooLongTerms.length > 0 ? "error" : "success",
+          text: describeSavedTerms(result),
+        });
+        setValue(result.tooLongTerms.join("\n"));
+        router.refresh();
+      } catch {
+        setMessage({ type: "error", text: SAVE_ERROR_MESSAGE });
+      }
     });
   }
 

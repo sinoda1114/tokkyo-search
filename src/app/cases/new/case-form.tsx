@@ -77,6 +77,14 @@ export function CaseForm() {
         </Alert.Content>
       </Alert>
 
+      {state.formError ? (
+        <Alert status="danger">
+          <Alert.Content>
+            <Alert.Description>{state.formError}</Alert.Description>
+          </Alert.Content>
+        </Alert>
+      ) : null}
+
       <TextField
         name="name"
         isRequired

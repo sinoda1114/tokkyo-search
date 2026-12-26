@@ -75,7 +75,11 @@ describe("addSearchTerms", () => {
 
     const result = await addSearchTerms("case-11", ["あ".repeat(101), "正常な語"]);
 
-    expect(result.insertedCount).toBe(1);
+    expect(result).toEqual({
+      insertedCount: 1,
+      duplicateCount: 0,
+      tooLongTerms: ["あ".repeat(101)],
+    });
     const rows = await db.select().from(searchTerms).where(eq(searchTerms.caseId, "case-11"));
     expect(rows.map((row) => row.text)).toEqual(["正常な語"]);
   });
@@ -111,6 +115,29 @@ describe("saveSelectedExpansions", () => {
     expect(result.insertedCount).toBe(0);
     const rows = await db.select().from(searchTerms).where(eq(searchTerms.caseId, "case-6"));
     expect(rows).toHaveLength(1);
+  });
+
+  it("同じ語が2つの元の語から出たとき、2つ目を追加しなかったことを返す", async () => {
+    await seedCase("case-15");
+
+    const result = await saveSelectedExpansions("case-15", [
+      { type: "synonym", text: "冷却", sourceTerm: "放熱" },
+      { type: "synonym", text: "冷却", sourceTerm: "空調" },
+    ]);
+
+    expect(result).toEqual({ insertedCount: 1, duplicateCount: 1, tooLongTerms: [] });
+  });
+
+  it("空白だけの語は保存せず、前後の空白は除いて保存する", async () => {
+    await seedCase("case-16");
+
+    await saveSelectedExpansions("case-16", [
+      { type: "synonym", text: "   ", sourceTerm: "放熱" },
+      { type: "synonym", text: " 冷却 ", sourceTerm: "放熱" },
+    ]);
+
+    const rows = await db.select().from(searchTerms).where(eq(searchTerms.caseId, "case-16"));
+    expect(rows.map((row) => row.text)).toEqual(["冷却"]);
   });
 
   it("選択が空配列のとき何も保存しない", async () => {
@@ -248,7 +275,7 @@ describe("addResearchTerms", () => {
     await addResearchTerms("case-8", [
       { termType: "synonym", text: "特徴的な用語A" },
       { termType: "broader", text: "再検索候補B" },
-    ]);
+    ], null);
 
     const rows = await db.select().from(searchTerms).where(eq(searchTerms.caseId, "case-8"));
     expect(rows).toHaveLength(2);
@@ -259,9 +286,9 @@ describe("addResearchTerms", () => {
 
   it("同一案件・同一タイプ・同一テキストの重複は無視する", async () => {
     await seedCase("case-9");
-    await addResearchTerms("case-9", [{ termType: "synonym", text: "重複語" }]);
+    await addResearchTerms("case-9", [{ termType: "synonym", text: "重複語" }], null);
 
-    await addResearchTerms("case-9", [{ termType: "synonym", text: "重複語" }]);
+    await addResearchTerms("case-9", [{ termType: "synonym", text: "重複語" }], null);
 
     const rows = await db.select().from(searchTerms).where(eq(searchTerms.caseId, "case-9"));
     expect(rows).toHaveLength(1);
@@ -270,9 +297,53 @@ describe("addResearchTerms", () => {
   it("入力が空配列のとき何も保存しない（DBに触れずエラーにもならない）", async () => {
     await seedCase("case-10");
 
-    await addResearchTerms("case-10", []);
+    await addResearchTerms("case-10", [], null);
 
     const rows = await db.select().from(searchTerms).where(eq(searchTerms.caseId, "case-10"));
     expect(rows).toHaveLength(0);
+  });
+
+  it("追加先を選ぶと、その検索語のグループに入る", async () => {
+    await seedCase("case-30");
+    await db
+      .insert(searchTerms)
+      .values({ id: "root-30", caseId: "case-30", termType: "original", text: "放熱" });
+
+    const result = await addResearchTerms(
+      "case-30",
+      [{ termType: "synonym", text: "冷却" }],
+      "root-30",
+    );
+
+    expect(result).toEqual({ ok: true, insertedCount: 1, duplicateCount: 0, tooLongTerms: [] });
+    const rows = await db.select().from(searchTerms).where(eq(searchTerms.text, "冷却"));
+    expect(rows[0].parentTermId).toBe("root-30");
+  });
+
+  it("他案件の検索語や削除済みの検索語は追加先にできない", async () => {
+    await seedCase("case-31a");
+    await seedCase("case-31b");
+    await db
+      .insert(searchTerms)
+      .values({ id: "root-31", caseId: "case-31a", termType: "original", text: "放熱" });
+
+    const result = await addResearchTerms(
+      "case-31b",
+      [{ termType: "synonym", text: "冷却" }],
+      "root-31",
+    );
+
+    expect(result.ok).toBe(false);
+    expect(await db.select().from(searchTerms).where(eq(searchTerms.text, "冷却"))).toEqual([]);
+  });
+
+  it("未知の種類の語は保存しない", async () => {
+    await seedCase("case-32");
+
+    await expect(
+      addResearchTerms("case-32", [{ termType: "unknown" as "synonym", text: "冷却" }], null),
+    ).rejects.toThrow("検索語の種類が不正です");
+
+    expect(await db.select().from(searchTerms)).toEqual([]);
   });
 });

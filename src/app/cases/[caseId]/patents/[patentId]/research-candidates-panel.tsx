@@ -2,15 +2,34 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Alert, Button, Checkbox, Heading, Label, Link, Paragraph, Spinner } from "@heroui/react";
+import {
+  Alert,
+  Button,
+  Checkbox,
+  Heading,
+  Label,
+  Link,
+  ListBox,
+  Paragraph,
+  Select,
+  Spinner,
+} from "@heroui/react";
 import { addResearchTerms, type ResearchTerm } from "@/features/search-terms/actions";
+import type { TermGroupRoot } from "@/features/search-terms/queries";
+import { describeSavedTerms } from "@/features/search-terms/save-result-message";
 import { mapAnalysisCandidateType } from "@/features/search-terms/analysis-term-type-mapper";
 import type { AnalysisResult } from "@/lib/gemini/schemas";
 
 interface ResearchCandidatesPanelProps {
   caseId: string;
   analysis: AnalysisResult;
+  /** 追加先に選べる、案件の検索語グループ。 */
+  termGroups: TermGroupRoot[];
 }
+
+/** 追加先の選択肢のうち、既存のグループに入れず、語ごとに別の条件にするもの。検索語の id とは重ならない。 */
+const SEPARATE_CONDITIONS = "separate-conditions";
+const SAVE_ERROR_MESSAGE = "検索語の追加に失敗しました。もう一度お試しください。";
 
 interface CandidateItem extends ResearchTerm {
   key: string;
@@ -52,12 +71,20 @@ function buildCandidateGroups(analysis: AnalysisResult): CandidateGroup[] {
  * `addResearchTerms` で案件の検索語一覧（source: "analysis"）に追加するパネル。
  * `analysis-section.tsx` の解析結果表示に埋め込まれ、解析結果があるときだけ表示される。
  */
-export function ResearchCandidatesPanel({ caseId, analysis }: ResearchCandidatesPanelProps) {
+export function ResearchCandidatesPanel({
+  caseId,
+  analysis,
+  termGroups,
+}: ResearchCandidatesPanelProps) {
   const groups = buildCandidateGroups(analysis);
   const allItems = groups.flatMap((group) => group.items);
+  const router = useRouter();
   const hasCitedReferences = analysis.citedReferences.length > 0;
 
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
+  const [destination, setDestination] = useState<string | null>(
+    termGroups.length === 0 ? SEPARATE_CONDITIONS : null,
+  );
   const [saveMessage, setSaveMessage] = useState<{ type: "success" | "error"; text: string } | null>(
     null,
   );
@@ -86,16 +113,31 @@ export function ResearchCandidatesPanel({ caseId, analysis }: ResearchCandidates
       return;
     }
 
+    if (destination === null) {
+      setSaveMessage({ type: "error", text: "追加先を選択してください。" });
+      return;
+    }
+
     startSaveTransition(async () => {
-      await addResearchTerms(
-        caseId,
-        selected.map((item) => ({ termType: item.termType, text: item.text })),
-      );
-      setSaveMessage({
-        type: "success",
-        text: "案件の検索語一覧に追加しました。検索語作成画面から再検索できます。",
-      });
-      setSelectedKeys(new Set());
+      try {
+        const result = await addResearchTerms(
+          caseId,
+          selected.map((item) => ({ termType: item.termType, text: item.text })),
+          destination === SEPARATE_CONDITIONS ? null : destination,
+        );
+        if (!result.ok) {
+          setSaveMessage({ type: "error", text: result.message });
+          return;
+        }
+        setSaveMessage({
+          type: result.insertedCount > 0 ? "success" : "error",
+          text: describeSavedTerms(result),
+        });
+        setSelectedKeys(new Set());
+        router.refresh();
+      } catch {
+        setSaveMessage({ type: "error", text: SAVE_ERROR_MESSAGE });
+      }
     });
   }
 
@@ -132,6 +174,35 @@ export function ResearchCandidatesPanel({ caseId, analysis }: ResearchCandidates
           </div>
         ) : null;
       })}
+
+      {allItems.length > 0 && termGroups.length > 0 && (
+        <Select
+          fullWidth
+          placeholder="追加先を選択"
+          value={destination}
+          onChange={(key) => setDestination(key === null ? null : String(key))}
+        >
+          <Label>追加先</Label>
+          <Select.Trigger>
+            <Select.Value />
+            <Select.Indicator />
+          </Select.Trigger>
+          <Select.Popover>
+            <ListBox>
+              {termGroups.map((group) => (
+                <ListBox.Item key={group.id} id={group.id} textValue={`「${group.text}」のグループ`}>
+                  「{group.text}」のグループ（どれか1つを含めばよい）
+                  <ListBox.ItemIndicator />
+                </ListBox.Item>
+              ))}
+              <ListBox.Item id={SEPARATE_CONDITIONS} textValue="語ごとに別の条件">
+                語ごとに別の条件（すべてを含む特許だけに絞る）
+                <ListBox.ItemIndicator />
+              </ListBox.Item>
+            </ListBox>
+          </Select.Popover>
+        </Select>
+      )}
 
       {allItems.length > 0 && (
         <div className="flex items-center justify-between gap-3">

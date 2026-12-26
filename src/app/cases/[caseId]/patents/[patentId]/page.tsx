@@ -3,6 +3,7 @@ import { Chip, Heading, Link, Paragraph } from "@heroui/react";
 import { getCaseById } from "@/features/cases/queries";
 import { getPatentById } from "@/features/patents/queries";
 import { buildGooglePatentsUrl } from "@/features/patents/google-patents-link";
+import { getTermGroupRoots } from "@/features/search-terms/queries";
 import { getAnalysisByPatentId } from "@/features/analysis/queries";
 import { getCasePatentStatus } from "@/features/patents/evaluation-queries";
 import { ClaimsSection } from "./claims-section";
@@ -36,6 +37,7 @@ export default async function PatentDetailPage({ params }: PatentDetailPageProps
 
   const evaluation = await getCasePatentStatus(caseId, patent.id);
   const analysis = await getAnalysisByPatentId(patent.id);
+  const termGroups = await getTermGroupRoots(caseId);
   const initialAnalysis =
     analysis && analysis.status === "success" && analysis.result
       ? { status: "success" as const, result: analysis.result }
@@ -136,6 +138,7 @@ export default async function PatentDetailPage({ params }: PatentDetailPageProps
         patentId={patent.id}
         initialAnalysis={initialAnalysis}
         hasClaimsText={patent.claimsText !== null}
+        termGroups={termGroups}
       />
 
       <Link

@@ -45,3 +45,45 @@ test("保存済みの評価コメントを空にして保存できる", async ({
   await page.reload();
   await expect(page.getByLabel("評価コメント")).toHaveValue("");
 });
+
+test("古い詳細画面でコメントを保存しても、別の画面で付けた評価と理由が残る", async ({ page, context }) => {
+  const { caseId, patentId, runId } = await seedCaseAndPatent();
+  const detailUrl = `/cases/${caseId}/patents/${patentId}`;
+  const stalePage = await context.newPage();
+  await stalePage.goto(detailUrl);
+  await expect(stalePage.getByText("評価: 未評価")).toBeVisible();
+
+  await page.goto(`/cases/${caseId}/runs/${runId}`);
+  await expect(async () => {
+    await page.getByRole("button", { name: "対象外" }).click();
+    await expect(page.getByLabel("対象外理由")).toBeVisible({ timeout: 500 });
+  }).toPass();
+  await page.getByLabel("対象外理由").fill("分野が違う");
+  await page.getByRole("button", { name: "対象外として保存" }).click();
+  await expect(page.getByText("評価: 対象外")).toBeVisible();
+
+  await saveComment(stalePage, "後から足したコメント");
+
+  await page.goto(detailUrl);
+  await expect(page.getByText("評価: 対象外")).toBeVisible();
+  await expect(page.getByLabel("評価コメント")).toHaveValue("後から足したコメント");
+  await page.goto(`/cases/${caseId}`);
+  await expect(page.getByText("対象外理由: 分野が違う")).toBeVisible();
+});
+
+test("対象外の理由を書きかけてキャンセルすると、書きかけの内容は残らない", async ({ page }) => {
+  const { caseId, patentId } = await seedCaseAndPatent();
+  await page.goto(`/cases/${caseId}/patents/${patentId}`);
+  const openReason = () =>
+    expect(async () => {
+      await page.getByRole("button", { name: "対象外" }).click();
+      await expect(page.getByLabel("対象外理由")).toBeVisible({ timeout: 500 });
+    }).toPass();
+  await openReason();
+  await page.getByLabel("対象外理由").fill("書きかけ");
+
+  await page.getByRole("button", { name: "キャンセル" }).click();
+
+  await openReason();
+  await expect(page.getByLabel("対象外理由")).toHaveValue("");
+});
