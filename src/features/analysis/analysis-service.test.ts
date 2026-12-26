@@ -149,6 +149,52 @@ describe("getOrRunAnalysis", () => {
     expect(rows[0].result).toBeNull();
   });
 
+  it.each([
+    ["GeminiRequestError", new GeminiRequestError("接続に失敗しました")],
+    ["GeminiValidationError", new GeminiValidationError("スキーマ不一致")],
+  ])("再実行が%sで失敗しても保存済みの成功結果を残し、エラー内容を返す", async (name, error) => {
+    const patentId = `patent-keep-${name}`;
+    await insertPatent(patentId);
+    await db.insert(patentAnalyses).values({
+      id: `analysis-keep-${name}`,
+      patentId,
+      model: "以前のモデル",
+      promptVersion: "v0",
+      status: "success",
+      result: sampleResult,
+    });
+    analyzePatentMock.mockRejectedValue(error);
+
+    const response = await getOrRunAnalysis(patentId, true);
+
+    expect(response).toEqual({ status: "error", errorMessage: error.message });
+    const rows = await db.select().from(patentAnalyses).where(eq(patentAnalyses.patentId, patentId));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      status: "success",
+      result: sampleResult,
+      errorMessage: null,
+      model: "以前のモデル",
+      promptVersion: "v0",
+    });
+  });
+
+  it("前回もエラーだった場合、再実行の失敗で新しいエラー内容に更新する", async () => {
+    await insertPatent("patent-error-again");
+    analyzePatentMock.mockRejectedValueOnce(new GeminiRequestError("1回目"));
+    analyzePatentMock.mockRejectedValueOnce(new GeminiRequestError("2回目"));
+
+    await getOrRunAnalysis("patent-error-again");
+    await getOrRunAnalysis("patent-error-again", true);
+
+    const rows = await db
+      .select()
+      .from(patentAnalyses)
+      .where(eq(patentAnalyses.patentId, "patent-error-again"));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ status: "error", errorMessage: "2回目", result: null });
+  });
+
   it("GeminiValidationError発生時もstatus:errorで保存する", async () => {
     await insertPatent("patent-6");
     analyzePatentMock.mockRejectedValue(new GeminiValidationError("スキーマ不一致"));
