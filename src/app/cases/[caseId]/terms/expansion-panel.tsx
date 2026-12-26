@@ -170,7 +170,7 @@ export function ExpansionPanel({ caseId, originalTerms, technicalField }: Expans
                   <Checkbox.Control>
                     <Checkbox.Indicator />
                   </Checkbox.Control>
-                  <Label>{term}</Label>
+                  <Label className="wrap-anywhere">{term}</Label>
                 </Checkbox.Content>
               </Checkbox>
             ))}
@@ -227,7 +227,7 @@ export function ExpansionPanel({ caseId, originalTerms, technicalField }: Expans
                         <Checkbox.Control>
                           <Checkbox.Indicator />
                         </Checkbox.Control>
-                        <Label>
+                        <Label className="wrap-anywhere">
                           {`[${TERM_TYPE_LABELS[candidate.type]}] ${candidate.text}（由来: ${candidate.sourceTerm}）`}
                         </Label>
                       </Checkbox.Content>

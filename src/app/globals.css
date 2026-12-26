@@ -20,4 +20,6 @@
 
 body {
   font-family: var(--font-sans), Arial, Helvetica, sans-serif;
+  /* 長い英単語やURLで、幅の狭い画面が横にはみ出すのを防ぐ。 */
+  overflow-wrap: break-word;
 }

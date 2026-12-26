@@ -166,7 +166,7 @@ export function ResearchCandidatesPanel({
                     <Checkbox.Control>
                       <Checkbox.Indicator />
                     </Checkbox.Control>
-                    <Label>{item.text}</Label>
+                    <Label className="wrap-anywhere">{item.text}</Label>
                   </Checkbox.Content>
                 </Checkbox>
               ))}

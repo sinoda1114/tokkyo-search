@@ -9,7 +9,7 @@ vi.mock("@/db/client", async () => {
 import { db } from "@/db/client";
 import { clearTestDb } from "@/db/test-utils";
 import { cases, llmLogs } from "@/db/schema";
-import { getLlmLogsByCase } from "@/features/llm-logs/queries";
+import { getLlmLogPayload, getLlmLogsByCase } from "@/features/llm-logs/queries";
 
 async function seedCase(caseId: string): Promise<void> {
   await db.insert(cases).values({ id: caseId, name: "テスト案件" });
@@ -48,8 +48,8 @@ describe("getLlmLogsByCase", () => {
 
     expect(result.map((log) => log.id)).toEqual(["log-new", "log-old"]);
     expect(result[0].kind).toBe("analysis");
-    expect(result[0].patentId).toBe("patent-1");
-    expect(result[1].requestPayload).toBe("古いリクエスト");
+    // 本文は大きいので、一覧には含めない。
+    expect(result[1]).not.toHaveProperty("requestPayload");
   });
 
   it("他案件のログは含めない", async () => {
@@ -98,5 +98,24 @@ describe("getLlmLogsByCase", () => {
     const result = await getLlmLogsByCase("case-empty");
 
     expect(result).toEqual([]);
+  });
+});
+
+describe("getLlmLogPayload", () => {
+  it("案件のログ1件の送受信内容を返し、別の案件のログは返さない", async () => {
+    await db.insert(llmLogs).values({
+      id: "log-p",
+      kind: "expansion",
+      caseId: "case-1",
+      requestPayload: "送信した内容",
+      responsePayload: "受信した内容",
+      model: "test-model",
+    });
+
+    expect(await getLlmLogPayload("case-1", "log-p")).toEqual({
+      requestPayload: "送信した内容",
+      responsePayload: "受信した内容",
+    });
+    expect(await getLlmLogPayload("case-2", "log-p")).toBeUndefined();
   });
 });

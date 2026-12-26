@@ -62,8 +62,8 @@ export function TermList({ termsByType }: TermListProps) {
                   {terms.map((term) => {
                     const isUserTerm = term.source === "user";
                     return (
-                      <div key={term.id} className="flex items-center gap-1">
-                        <Chip color={isUserTerm ? "default" : "accent"} size="sm">
+                      <div key={term.id} className="flex max-w-full items-center gap-1">
+                        <Chip color={isUserTerm ? "default" : "accent"} size="sm" className="shrink wrap-anywhere">
                           {isUserTerm ? "" : "AI: "}
                           {term.text}
                         </Chip>
@@ -71,6 +71,7 @@ export function TermList({ termsByType }: TermListProps) {
                           type="button"
                           variant="ghost"
                           size="sm"
+                          className="shrink-0"
                           aria-label={`${term.text}を削除`}
                           onPress={() => handleDelete(term.caseId, term.id)}
                           isDisabled={isPending && deletingId === term.id}

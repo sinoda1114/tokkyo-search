@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCaseById } from "@/features/cases/queries";
 import { getEvaluatedPatentsByCase, type EvaluatedPatentItem } from "@/features/patents/evaluation-queries";
 import { getSearchRunsByCase, type SearchRunRow } from "@/features/patent-search/queries";
+import { parseSavedConditions, type SavedSearchConditions } from "@/features/patent-search/saved-conditions";
 import { CASE_PATENT_STATUS_LABELS } from "@/features/patents/evaluation-options";
 import { formatDateTime } from "@/lib/format";
 
@@ -31,54 +32,8 @@ function toCsvRow(fields: string[]): string {
   return fields.map(toCsvField).join(",");
 }
 
-/**
- * `search_runs.conditions`（JSON, drizzleの型上は`unknown`）から表示に必要な項目だけを安全に取り出す。
- * `query-builder.ts` の検索条件の形は改修が進行中（`terms: string[]` → `termGroups: string[][]`）
- * のため、このモジュールはその型に直接依存せず、両方の形を許容して防御的にパースする
- * （`runs/[runId]/page.tsx` の `parseConditions` と同じ考え方）。
- */
-interface ExportSearchConditions {
-  dateFrom?: string;
-  dateTo?: string;
-  terms?: string[];
-  termGroups?: string[][];
-  searchClaims?: boolean;
-  assignee?: string;
-  ipcPrefix?: string;
-}
-
-function isStringArray(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((item) => typeof item === "string");
-}
-
-function parseSearchConditions(value: unknown): ExportSearchConditions {
-  if (typeof value !== "object" || value === null) {
-    return {};
-  }
-  const record = value as Record<string, unknown>;
-  return {
-    dateFrom: typeof record.dateFrom === "string" ? record.dateFrom : undefined,
-    dateTo: typeof record.dateTo === "string" ? record.dateTo : undefined,
-    terms: isStringArray(record.terms) ? record.terms : undefined,
-    termGroups: Array.isArray(record.termGroups)
-      ? record.termGroups.filter(isStringArray)
-      : undefined,
-    searchClaims: typeof record.searchClaims === "boolean" ? record.searchClaims : undefined,
-    assignee: typeof record.assignee === "string" ? record.assignee : undefined,
-    ipcPrefix: typeof record.ipcPrefix === "string" ? record.ipcPrefix : undefined,
-  };
-}
-
-/** 検索条件に含まれるすべての検索語テキストを（グループ形式・フラット形式のどちらでも）取り出す。 */
-function collectTermTexts(conditions: ExportSearchConditions): string[] {
-  if (conditions.termGroups) {
-    return conditions.termGroups.flat();
-  }
-  return conditions.terms ?? [];
-}
-
 /** 検索条件を人が読める1つのテキストにまとめる。 */
-function formatConditions(conditions: ExportSearchConditions): string {
+function formatConditions(conditions: SavedSearchConditions): string {
   const parts: string[] = [];
   if (conditions.dateFrom && conditions.dateTo) {
     parts.push(`期間: ${conditions.dateFrom}〜${conditions.dateTo}`);
@@ -123,13 +78,13 @@ function buildSearchRunsSection(runs: SearchRunRow[]): string[] {
     toCsvRow(["実行日時", "ステータス", "結果件数", "使用検索語", "検索条件"]),
   ];
   for (const run of runs) {
-    const conditions = parseSearchConditions(run.conditions);
+    const conditions = parseSavedConditions(run.conditions);
     rows.push(
       toCsvRow([
         formatDateTime(run.executedAt),
         SEARCH_RUN_STATUS_LABELS[run.status],
         run.status === "success" ? String(run.resultCount ?? 0) : "-",
-        collectTermTexts(conditions).join("、"),
+        (conditions.termGroups ?? []).flat().join("、"),
         formatConditions(conditions),
       ]),
     );

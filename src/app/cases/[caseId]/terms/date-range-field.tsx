@@ -1,7 +1,8 @@
 "use client";
 
 import { DateField, DateRangePicker, FieldError, Label, RangeCalendar } from "@heroui/react";
-import { getLocalTimeZone, parseDate, today, type DateValue } from "@internationalized/date";
+import { parseDate, today, type DateValue } from "@internationalized/date";
+import { DISPLAY_TIME_ZONE } from "@/lib/format";
 
 interface DateRangeFieldProps {
   label: string;
@@ -42,7 +43,7 @@ export function DateRangeField({
   isInvalid,
   errorMessage,
 }: DateRangeFieldProps) {
-  const maxValue = today(getLocalTimeZone());
+  const maxValue = today(DISPLAY_TIME_ZONE);
   const start = toDateValue(dateFrom);
   const end = toDateValue(dateTo);
   const value: PickerRange | null = start && end ? { start, end } : null;

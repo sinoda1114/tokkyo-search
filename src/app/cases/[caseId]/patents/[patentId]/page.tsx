@@ -25,19 +25,17 @@ function formatList(values: string[] | null, emptyLabel: string): string {
 export default async function PatentDetailPage({ params }: PatentDetailPageProps) {
   const { caseId, patentId } = await params;
 
-  const caseItem = await getCaseById(caseId);
-  if (!caseItem) {
+  const [caseItem, patent, evaluation, analysis, termGroups] = await Promise.all([
+    getCaseById(caseId),
+    getPatentById(patentId),
+    getCasePatentStatus(caseId, patentId),
+    getAnalysisByPatentId(patentId),
+    getTermGroupRoots(caseId),
+  ]);
+  if (!caseItem || !patent) {
     notFound();
   }
 
-  const patent = await getPatentById(patentId);
-  if (!patent) {
-    notFound();
-  }
-
-  const evaluation = await getCasePatentStatus(caseId, patent.id);
-  const analysis = await getAnalysisByPatentId(patent.id);
-  const termGroups = await getTermGroupRoots(caseId);
   const initialAnalysis =
     analysis && analysis.status === "success" && analysis.result
       ? { status: "success" as const, result: analysis.result }

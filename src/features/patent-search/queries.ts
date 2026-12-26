@@ -1,5 +1,5 @@
 import { asc, desc, eq } from "drizzle-orm";
-import { patents, searchResults, searchRunTerms, searchRuns, searchTerms } from "@/db/schema";
+import { patents, searchResults, searchRuns } from "@/db/schema";
 
 export type SearchRunRow = typeof searchRuns.$inferSelect;
 
@@ -14,21 +14,21 @@ export interface SearchResultItem {
   matchedTerms: string[] | null;
 }
 
-/** 案件詳細画面で表示する検索実行履歴の上限件数（無制限クエリによる肥大化を防ぐ）。 */
-const SEARCH_RUNS_BY_CASE_LIMIT = 200;
-
 /**
- * 案件に紐づく検索実行履歴を実行日時の降順で取得する。
+ * 案件に紐づく検索実行履歴を実行日時の降順で取得する。`limit` を省くと全件を返す。
  * `@/db/client` は関数呼び出し時に遅延インポートする（他featureと同じパターン）。
  */
-export async function getSearchRunsByCase(caseId: string): Promise<SearchRunRow[]> {
+export async function getSearchRunsByCase(
+  caseId: string,
+  limit?: number,
+): Promise<SearchRunRow[]> {
   const { db } = await import("@/db/client");
-  return db
+  const query = db
     .select()
     .from(searchRuns)
     .where(eq(searchRuns.caseId, caseId))
-    .orderBy(desc(searchRuns.executedAt))
-    .limit(SEARCH_RUNS_BY_CASE_LIMIT);
+    .orderBy(desc(searchRuns.executedAt));
+  return limit === undefined ? query : query.limit(limit);
 }
 
 /** IDで検索実行を1件取得する。存在しない場合はundefinedを返す。 */
@@ -56,19 +56,4 @@ export async function getSearchResultsByRun(searchRunId: string): Promise<Search
     .innerJoin(patents, eq(searchResults.patentId, patents.id))
     .where(eq(searchResults.searchRunId, searchRunId))
     .orderBy(asc(searchResults.rank));
-}
-
-/**
- * 検索実行で実際に使用された検索語のテキスト一覧を取得する。
- * `search_run_terms` を `search_terms` とJOINして解決する（既存の
- * `getSearchResultsByRun` と同じJOINパターン）。順序は保証しない。
- */
-export async function getSearchTermTextsByRun(searchRunId: string): Promise<string[]> {
-  const { db } = await import("@/db/client");
-  const rows = await db
-    .select({ text: searchTerms.text })
-    .from(searchRunTerms)
-    .innerJoin(searchTerms, eq(searchRunTerms.searchTermId, searchTerms.id))
-    .where(eq(searchRunTerms.searchRunId, searchRunId));
-  return rows.map((row) => row.text);
 }
