@@ -9,7 +9,9 @@ import { E2E_DB_FILE } from "./config";
  * 案件と、特許1件を含む検索結果をE2E用DBへ直接登録する。
  * 検索APIを経由すると、IP単位で共有される回数制限を他のテストと取り合うため。
  */
-export async function seedCaseAndPatent(): Promise<{
+export async function seedCaseAndPatent(
+  savedTerms: { termGroups: string[][] } | { terms: string[] } = { termGroups: [["テスト"]] },
+): Promise<{
   caseId: string;
   patentId: string;
   runId: string;
@@ -29,7 +31,7 @@ export async function seedCaseAndPatent(): Promise<{
     await db.insert(searchRuns).values({
       id: runId,
       caseId,
-      conditions: { dateFrom: "2020-01-01", dateTo: "2020-12-31", termGroups: [["テスト"]] },
+      conditions: { dateFrom: "2020-01-01", dateTo: "2020-12-31", ...savedTerms },
       status: "success",
       resultCount: 1,
     });

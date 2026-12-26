@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useEffectEvent, useRef, useState, useTransition } from "react";
 import { Paragraph } from "@heroui/react";
 import { loadLlmLogPayload } from "@/features/llm-logs/actions";
 import type { LlmLogPayload } from "@/features/llm-logs/queries";
@@ -33,8 +33,13 @@ export function LlmLogDetails({ caseId, logId }: LlmLogDetailsProps) {
     });
   }
 
+  // 画面の準備が終わる前に開かれると `onToggle` が届かないため、準備ができた時点でも確かめる。
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const loadIfAlreadyOpen = useEffectEvent(() => handleToggle(detailsRef.current?.open ?? false));
+  useEffect(() => loadIfAlreadyOpen(), []);
+
   return (
-    <details onToggle={(event) => handleToggle(event.currentTarget.open)}>
+    <details ref={detailsRef} onToggle={(event) => handleToggle(event.currentTarget.open)}>
       <summary className="cursor-pointer select-none">送受信の内容</summary>
       <div className="mt-2 flex flex-col gap-3" aria-live="polite">
         {hasError ? <Paragraph size="sm">{LOAD_ERROR_MESSAGE}</Paragraph> : null}

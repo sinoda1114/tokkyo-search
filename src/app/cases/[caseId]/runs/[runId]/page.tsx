@@ -3,6 +3,7 @@ import { Alert, Chip, Heading, Link, Paragraph } from "@heroui/react";
 import { getCaseById } from "@/features/cases/queries";
 import { getSearchResultsByRun, getSearchRunById } from "@/features/patent-search/queries";
 import { RESULT_LIMIT } from "@/features/patent-search/query-builder";
+import { parseSavedConditions } from "@/features/patent-search/saved-conditions";
 import { getCasePatentStatusesByCase } from "@/features/patents/evaluation-queries";
 import { formatBytesBilled, formatDateTime } from "@/lib/format";
 import { EvaluationControl } from "./evaluation-control";
@@ -14,37 +15,6 @@ const ABSTRACT_PREVIEW_LENGTH = 120;
 
 interface SearchRunPageProps {
   params: Promise<{ caseId: string; runId: string }>;
-}
-
-/** `search_runs.conditions`（JSON, mode: "json" のためTS上は`unknown`）から表示用に必要な項目だけを安全に取り出す。 */
-interface DisplayConditions {
-  dateFrom?: string;
-  dateTo?: string;
-  termGroups?: string[][];
-  searchClaims?: boolean;
-  assignee?: string;
-  ipcPrefix?: string;
-  totalMatchCount?: number;
-}
-
-function isStringArray(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((item) => typeof item === "string");
-}
-
-function parseConditions(value: unknown): DisplayConditions {
-  if (typeof value !== "object" || value === null) {
-    return {};
-  }
-  const record = value as Record<string, unknown>;
-  return {
-    dateFrom: typeof record.dateFrom === "string" ? record.dateFrom : undefined,
-    dateTo: typeof record.dateTo === "string" ? record.dateTo : undefined,
-    termGroups: Array.isArray(record.termGroups) ? record.termGroups.filter(isStringArray) : undefined,
-    searchClaims: typeof record.searchClaims === "boolean" ? record.searchClaims : undefined,
-    assignee: typeof record.assignee === "string" ? record.assignee : undefined,
-    ipcPrefix: typeof record.ipcPrefix === "string" ? record.ipcPrefix : undefined,
-    totalMatchCount: typeof record.totalMatchCount === "number" ? record.totalMatchCount : undefined,
-  };
 }
 
 /**
@@ -104,7 +74,7 @@ export default async function SearchRunPage({ params }: SearchRunPageProps) {
   }
 
   const evaluationByPatentId = new Map(evaluations.map((row) => [row.patentId, row]));
-  const conditions = parseConditions(run.conditions);
+  const conditions = parseSavedConditions(run.conditions);
   const termGroups = conditions.termGroups ?? [];
   const usedTermTexts = Array.from(new Set(termGroups.flat()));
 

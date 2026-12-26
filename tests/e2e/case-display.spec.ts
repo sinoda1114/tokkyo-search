@@ -26,10 +26,31 @@ test("AI送受信ログは、開いたときに内容を読み込む", async ({ 
   const response = await page.goto(`/cases/${caseId}`);
   expect(await response!.text()).not.toContain("AIへ送信した内容");
 
-  // ハイドレーション前に開くと読み込みが始まらないことがあるため、表示されるまで開き直す。
-  await expect(async () => {
-    await page.getByText("送受信の内容").click();
-    await expect(page.getByText("AIへ送信した内容")).toBeVisible({ timeout: 2000 });
-  }).toPass();
+  await page.getByText("送受信の内容").click();
+  await expect(page.getByText("AIへ送信した内容")).toBeVisible();
   await expect(page.getByText("AIから受信した内容")).toBeVisible();
+});
+
+test("画面の準備が終わる前にAI送受信ログを開いても、内容を読み込む", async ({ page }) => {
+  const { caseId } = await seedCaseAndPatent();
+  await seedLongTextAndLog(caseId, "案件");
+  let startScripts = () => {};
+  const scriptsAllowed = new Promise<void>((resolve) => (startScripts = resolve));
+  await page.route(/\/_next\/.*\.js/, async (route) => {
+    await scriptsAllowed;
+    await route.continue();
+  });
+  await page.goto(`/cases/${caseId}`, { waitUntil: "commit" });
+
+  await page.getByText("送受信の内容").click();
+  await expect(page.getByText("読み込んでいます…")).toBeVisible();
+  startScripts();
+  await expect(page.getByText("AIへ送信した内容")).toBeVisible();
+});
+
+test("グループ化する前の検索履歴でも、使用した検索語を表示する", async ({ page }) => {
+  const { caseId, runId } = await seedCaseAndPatent({ terms: ["半導体", "放熱構造"] });
+  await page.goto(`/cases/${caseId}/runs/${runId}`);
+  await expect(page.getByText("(半導体 OR 放熱構造)")).toBeVisible();
+  await expect(page.getByText("放熱構造", { exact: true })).toBeVisible();
 });
