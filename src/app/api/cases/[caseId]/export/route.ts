@@ -18,7 +18,9 @@ const CSV_BOM = "\uFEFF";
  * CSVフィールドをエスケープする。カンマ・ダブルクォート・改行を含む場合のみ
  * ダブルクォートで囲み、内部のダブルクォートは2重化する（RFC 4180）。
  */
-function toCsvField(value: string): string {
+function toCsvField(rawValue: string): string {
+  // 先頭が記号の値は表計算ソフトが数式として実行しうるため、文字列として扱わせる。
+  const value = /^[=+\-@\t\r]./.test(rawValue) ? `'${rawValue}` : rawValue;
   if (/[",\r\n]/.test(value)) {
     return `"${value.replace(/"/g, '""')}"`;
   }

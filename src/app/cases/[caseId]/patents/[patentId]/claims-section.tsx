@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { Alert, Button, Heading, Paragraph, Spinner } from "@heroui/react";
 import { loadClaims } from "@/features/patents/actions";
 
+const FETCH_ERROR_MESSAGE = "請求項の取得に失敗しました。時間をおいてもう一度お試しください。";
+
 interface ClaimsSectionProps {
   patentId: string;
   initialClaimsText: string | null;
@@ -23,21 +25,25 @@ export function ClaimsSection({ patentId, initialClaimsText }: ClaimsSectionProp
   const router = useRouter();
   const [claimsText, setClaimsText] = useState(initialClaimsText);
   const [hasFetched, setHasFetched] = useState(false);
-  const [hasError, setHasError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
   function handleFetchClaims() {
-    setHasError(false);
+    setError(null);
     startTransition(async () => {
       try {
         const result = await loadClaims(patentId);
+        if (!result.ok) {
+          setError(result.message);
+          return;
+        }
         setClaimsText(result.claimsText);
         setHasFetched(true);
         if (result.claimsText) {
           router.refresh();
         }
       } catch {
-        setHasError(true);
+        setError(FETCH_ERROR_MESSAGE);
       }
     });
   }
@@ -65,12 +71,10 @@ export function ClaimsSection({ patentId, initialClaimsText }: ClaimsSectionProp
         </Alert>
       ) : (
         <>
-          {hasError ? (
+          {error ? (
             <Alert status="danger">
               <Alert.Content>
-                <Alert.Description>
-                  請求項の取得に失敗しました。時間をおいてもう一度お試しください。
-                </Alert.Description>
+                <Alert.Description>{error}</Alert.Description>
               </Alert.Content>
             </Alert>
           ) : null}

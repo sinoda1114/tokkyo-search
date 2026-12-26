@@ -1,26 +1,34 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 
-const { fetchAndCacheClaimsMock } = vi.hoisted(() => ({
-  fetchAndCacheClaimsMock: vi.fn(),
+const { fetchAndCacheClaimsMock } = vi.hoisted(() => ({ fetchAndCacheClaimsMock: vi.fn() }));
+vi.mock("./claims-service", () => ({ fetchAndCacheClaims: fetchAndCacheClaimsMock }));
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ "x-forwarded-for": "203.0.113.1" }),
 }));
 
-vi.mock("@/features/patents/claims-service", () => ({
-  fetchAndCacheClaims: fetchAndCacheClaimsMock,
-}));
-
-import { loadClaims } from "@/features/patents/actions";
+import { resetRateLimitStoreForTests } from "@/lib/rate-limit";
+import { loadClaims } from "./actions";
 
 beforeEach(() => {
-  fetchAndCacheClaimsMock.mockReset();
+  resetRateLimitStoreForTests();
+  fetchAndCacheClaimsMock.mockReset().mockResolvedValue(null);
 });
 
-describe("loadClaims", () => {
-  it("fetchAndCacheClaimsの結果をclaimsTextとして返す", async () => {
-    fetchAndCacheClaimsMock.mockResolvedValue("請求項テキスト");
+it("短時間に11回目を取得しようとすると、BigQueryを呼ばずに理由を返す", async () => {
+  for (let i = 0; i < 10; i += 1) {
+    expect(await loadClaims("patent-1")).toEqual({ ok: true, claimsText: null });
+  }
 
-    const result = await loadClaims("patent-1");
-
-    expect(result).toEqual({ claimsText: "請求項テキスト" });
-    expect(fetchAndCacheClaimsMock).toHaveBeenCalledWith("patent-1");
+  expect(await loadClaims("patent-1")).toMatchObject({
+    ok: false,
+    message: expect.stringContaining("リクエストが多すぎます"),
   });
+  expect(fetchAndCacheClaimsMock).toHaveBeenCalledTimes(10);
+});
+
+it("取得した請求項を返す", async () => {
+  fetchAndCacheClaimsMock.mockResolvedValue("請求項1");
+
+  expect(await loadClaims("patent-1")).toEqual({ ok: true, claimsText: "請求項1" });
+  expect(fetchAndCacheClaimsMock).toHaveBeenCalledWith("patent-1");
 });

@@ -186,4 +186,23 @@ describe("GET /api/cases/[caseId]/export", () => {
       "2024/5/1 10:00:00,成功,3,放熱構造、放熱機構,期間: 2019-01-01〜2021-01-01; 請求項検索: あり; 出願人: テスト株式会社; IPC: H01L",
     );
   });
+
+  it("数式に見える値は、文字列として扱われるように出力する", async () => {
+    getCaseByIdMock.mockResolvedValue({
+      id: "case-1",
+      name: "=1+1",
+      referenceNumber: "-",
+      technicalField: "+SUM(A1,A2)",
+      memo: null,
+    });
+    getEvaluatedPatentsByCaseMock.mockResolvedValue([]);
+    getSearchRunsByCaseMock.mockResolvedValue([]);
+
+    const response = await GET(new Request("http://localhost/api/cases/case-1/export"), buildContext("case-1"));
+    const lines = (await response.text()).split("\r\n");
+
+    expect(lines).toContain("名称,'=1+1");
+    expect(lines).toContain("管理番号,-");
+    expect(lines).toContain("技術分野,\"'+SUM(A1,A2)\"");
+  });
 });

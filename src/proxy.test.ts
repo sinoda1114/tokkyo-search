@@ -81,4 +81,34 @@ describe("proxy (Basic Auth gate)", () => {
 
     expect(response.status).toBe(200);
   });
+
+  it.each([
+    ["admin", undefined],
+    [undefined, "secret"],
+  ])("ユーザー名とパスワードの片方だけが設定されているとき、公開せずに503を返す", (user, password) => {
+    delete process.env.BASIC_AUTH_USER;
+    delete process.env.BASIC_AUTH_PASSWORD;
+    if (user) process.env.BASIC_AUTH_USER = user;
+    if (password) process.env.BASIC_AUTH_PASSWORD = password;
+
+    expect(proxy(buildRequest()).status).toBe(503);
+  });
+
+  it("日本語のパスワードと、小文字の basic を受け付ける", () => {
+    process.env.BASIC_AUTH_USER = "admin";
+    process.env.BASIC_AUTH_PASSWORD = "秘密:の言葉";
+    const header = basicAuthHeader("admin", "秘密:の言葉").replace("Basic", "basic");
+
+    expect(proxy(buildRequest({ authorization: header })).status).toBe(200);
+  });
+
+  it.each(["Basic !!!", "Basic /w==", `Basic ${btoa("no-separator")}`, "Bearer token"])(
+    "読み取れない認証情報 %s では401を返す",
+    (authorization) => {
+      process.env.BASIC_AUTH_USER = "admin";
+      process.env.BASIC_AUTH_PASSWORD = "secret";
+
+      expect(proxy(buildRequest({ authorization })).status).toBe(401);
+    },
+  );
 });

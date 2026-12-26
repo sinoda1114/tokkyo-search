@@ -5,8 +5,7 @@ import { SearchValidationError } from "@/features/patent-search/errors";
 import { collectFieldErrors, searchRequestSchema } from "@/features/patent-search/validation";
 import { BigQueryCostLimitError } from "@/lib/bigquery/cost-guard";
 import { BigQueryTimeoutError } from "@/lib/bigquery/errors";
-import { RateLimitExceededError, checkRateLimit } from "@/lib/rate-limit";
-import { getRequestIp } from "@/lib/request-ip";
+import { rejectCrossSite, rejectTooManyRequests } from "@/lib/api-guard";
 
 // BigQuery呼び出しを伴うため常に動的に実行する（ビルド時の静的評価・キャッシュ対象にしない）。
 export const dynamic = "force-dynamic";
@@ -28,13 +27,9 @@ function extractErrorMessage(error: unknown): string {
  * それ以外の予期しないエラーは500として返す。
  */
 export async function POST(request: Request, { params }: RouteContext): Promise<Response> {
-  try {
-    checkRateLimit(getRequestIp(request), SEARCH_RATE_LIMIT);
-  } catch (error: unknown) {
-    if (error instanceof RateLimitExceededError) {
-      return NextResponse.json({ error: error.message }, { status: 429 });
-    }
-    throw error;
+  const crossSite = rejectCrossSite(request);
+  if (crossSite) {
+    return crossSite;
   }
 
   const { caseId } = await params;
@@ -60,6 +55,11 @@ export async function POST(request: Request, { params }: RouteContext): Promise<
       },
       { status: 400 },
     );
+  }
+
+  const tooMany = rejectTooManyRequests(request, "search", SEARCH_RATE_LIMIT);
+  if (tooMany) {
+    return tooMany;
   }
 
   try {
