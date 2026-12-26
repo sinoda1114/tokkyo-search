@@ -10,6 +10,11 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    # minor と patch は1本にまとめる。1つずつの PR では、react-dom だけの更新のように
+    # peer の版がそろわず `npm ci` が必ず失敗するものが出る。major は個別に確認する。
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
     # 1 度に開く更新 PR の上限（レビュー負荷の抑制）。
     open-pull-requests-limit: 10
     # PR タイトルに付与する接頭辞（コミット履歴の見通し向上）。

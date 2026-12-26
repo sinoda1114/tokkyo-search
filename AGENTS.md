@@ -22,9 +22,9 @@ This version has breaking changes — APIs, conventions, and file structure may 
 | 項目 | 値 |
 |---|---|
 | リポ実体 dir（統合＋デプロイ専用・ここで機能開発しない） | `~/dev/tokkyo-search` |
-| GitHub | `sinoda1114/tokkyo-search`（private） |
-| デプロイ基盤 | Vercel（git 駆動・feature push = Preview / main マージ = Production・未接続、デプロイは別途実施） |
-| 本番 URL | 未デプロイ |
+| GitHub | `sinoda1114/tokkyo-search`（public。秘密情報を commit しない） |
+| デプロイ基盤 | Vercel（git 駆動・feature push = Preview / main マージ = Production）。2026-12 時点でプロジェクトは所有者の方針により一時停止中で、main にマージしても本番へ反映されない |
+| 本番 URL | Vercel ダッシュボードを参照（2026-07〜12 に反映実績あり） |
 | 絶対 URL の env | `NEXT_PUBLIC_SITE_URL`（ハードコード禁止） |
 | タスク正本 | GitHub Issue / Project「Patent Search Assistant Tasks」（#11） |
 
