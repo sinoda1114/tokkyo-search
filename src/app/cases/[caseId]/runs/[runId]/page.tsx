@@ -1,11 +1,7 @@
 import { notFound } from "next/navigation";
 import { Alert, Chip, Heading, Link, Paragraph } from "@heroui/react";
 import { getCaseById } from "@/features/cases/queries";
-import {
-  getSearchResultsByRun,
-  getSearchRunById,
-  getSearchTermTextsByRun,
-} from "@/features/patent-search/queries";
+import { getSearchResultsByRun, getSearchRunById } from "@/features/patent-search/queries";
 import { RESULT_LIMIT } from "@/features/patent-search/query-builder";
 import { getCasePatentStatusesByCase } from "@/features/patents/evaluation-queries";
 import { formatBytesBilled, formatDateTime } from "@/lib/format";
@@ -75,13 +71,13 @@ function previewAbstract(abstract: string | null): string | null {
 export default async function SearchRunPage({ params }: SearchRunPageProps) {
   const { caseId, runId } = await params;
 
-  const caseItem = await getCaseById(caseId);
-  if (!caseItem) {
-    notFound();
-  }
-
-  const run = await getSearchRunById(runId);
-  if (!run || run.caseId !== caseId) {
+  const [caseItem, run, results, evaluations] = await Promise.all([
+    getCaseById(caseId),
+    getSearchRunById(runId),
+    getSearchResultsByRun(runId),
+    getCasePatentStatusesByCase(caseId),
+  ]);
+  if (!caseItem || !run || run.caseId !== caseId) {
     notFound();
   }
 
@@ -107,12 +103,10 @@ export default async function SearchRunPage({ params }: SearchRunPageProps) {
     );
   }
 
-  const results = await getSearchResultsByRun(runId);
-  const usedTermTexts = await getSearchTermTextsByRun(runId);
-  const evaluations = await getCasePatentStatusesByCase(caseId);
   const evaluationByPatentId = new Map(evaluations.map((row) => [row.patentId, row]));
   const conditions = parseConditions(run.conditions);
   const termGroups = conditions.termGroups ?? [];
+  const usedTermTexts = Array.from(new Set(termGroups.flat()));
 
   return (
     <div className="flex flex-col gap-6">
@@ -183,7 +177,8 @@ export default async function SearchRunPage({ params }: SearchRunPageProps) {
           {results.map((result) => (
             <li
               key={result.patentId}
-              className="flex flex-col gap-1 rounded-[var(--radius)] border border-[var(--border)] p-4"
+              // 画面の外にある結果の描画を、近くまでスクロールするまで後回しにする。
+              className="flex flex-col gap-1 rounded-[var(--radius)] border border-[var(--border)] p-4 [contain-intrinsic-size:auto_16rem] [content-visibility:auto]"
             >
               <div className="flex items-center justify-between gap-2">
                 <Link

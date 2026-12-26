@@ -5,6 +5,7 @@ import { getSearchRunsByCase } from "@/features/patent-search/queries";
 import { getSearchTermsByCase } from "@/features/search-terms/queries";
 import { TERM_TYPE_ORDER } from "@/features/search-terms/term-type-labels";
 import {
+  countEvaluationsByStatus,
   getEvaluatedPatentsByCase,
   type EvaluatedPatentItem,
 } from "@/features/patents/evaluation-queries";
@@ -21,6 +22,10 @@ import { LlmLogsSection } from "./llm-logs-section";
 
 /** 検索語プレビューとして表示する件数の上限。 */
 const SEARCH_TERM_PREVIEW_LIMIT = 8;
+
+/** 画面に並べる件数の上限。すべてはCSVエクスポートで確認できる。 */
+const SEARCH_RUN_DISPLAY_LIMIT = 200;
+const EVALUATED_PATENT_DISPLAY_LIMIT = 200;
 
 function formatBytesBilled(bytes: number | null): string {
   return formatBytesBilledBase(bytes, "-");
@@ -49,23 +54,29 @@ interface CaseDetailPageProps {
 
 export default async function CaseDetailPage({ params }: CaseDetailPageProps) {
   const { caseId } = await params;
-  const caseItem = await getCaseById(caseId);
+  const [caseItem, latestRuns, searchTermsByType, evaluatedPatents, evaluationCounts, llmLogs] =
+    await Promise.all([
+      getCaseById(caseId),
+      getSearchRunsByCase(caseId, SEARCH_RUN_DISPLAY_LIMIT + 1),
+      getSearchTermsByCase(caseId),
+      getEvaluatedPatentsByCase(caseId, EVALUATED_PATENT_DISPLAY_LIMIT),
+      countEvaluationsByStatus(caseId),
+      getLlmLogsByCase(caseId),
+    ]);
 
   if (!caseItem) {
     notFound();
   }
 
-  const searchRuns = await getSearchRunsByCase(caseItem.id);
-  const searchTermsByType = await getSearchTermsByCase(caseItem.id);
+  const searchRuns = latestRuns.slice(0, SEARCH_RUN_DISPLAY_LIMIT);
+  const hasMoreRuns = latestRuns.length > searchRuns.length;
   const searchTerms = TERM_TYPE_ORDER.flatMap((type) => searchTermsByType[type]);
-  const evaluatedPatents = await getEvaluatedPatentsByCase(caseItem.id);
   const evaluatedByStatus = groupByStatus(evaluatedPatents);
-  const llmLogs = await getLlmLogsByCase(caseItem.id);
 
   return (
     <div className="flex flex-col gap-8">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0 flex-1">
+      <div className="flex flex-col items-start gap-4 sm:flex-row sm:justify-between">
+        <div className="w-full min-w-0 sm:flex-1">
           <CaseEditForm
             caseId={caseItem.id}
             initialName={caseItem.name}
@@ -95,7 +106,7 @@ export default async function CaseDetailPage({ params }: CaseDetailPageProps) {
         ) : (
           <div className="flex flex-wrap gap-2">
             {searchTerms.slice(0, SEARCH_TERM_PREVIEW_LIMIT).map((term) => (
-              <Chip key={term.id} size="sm">
+              <Chip key={term.id} size="sm" className="max-w-full wrap-anywhere">
                 {term.text}
               </Chip>
             ))}
@@ -137,6 +148,13 @@ export default async function CaseDetailPage({ params }: CaseDetailPageProps) {
                 <span className="tabular-nums">{formatBytesBilled(run.bytesBilled)}</span>
               </li>
             ))}
+            {hasMoreRuns ? (
+              <li>
+                <Paragraph size="sm" color="muted">
+                  新しい{SEARCH_RUN_DISPLAY_LIMIT}件を表示しています。すべての履歴はCSVエクスポートで確認できます。
+                </Paragraph>
+              </li>
+            ) : null}
           </ul>
         )}
       </section>
@@ -155,9 +173,14 @@ export default async function CaseDetailPage({ params }: CaseDetailPageProps) {
               <div key={status} className="flex flex-col gap-2">
                 <Heading level={3} className="text-balance">
                   {CASE_PATENT_STATUS_LABELS[status]}（
-                  <span className="tabular-nums">{evaluatedByStatus[status].length}</span>件）
+                  <span className="tabular-nums">{evaluationCounts[status]}</span>件）
                 </Heading>
-                {evaluatedByStatus[status].length === 0 ? (
+                {evaluationCounts[status] > evaluatedByStatus[status].length ? (
+                  <Paragraph size="sm" color="muted">
+                    このうち{evaluatedByStatus[status].length}件を表示しています。すべてはCSVエクスポートで確認できます。
+                  </Paragraph>
+                ) : null}
+                {evaluationCounts[status] === 0 ? (
                   <Paragraph size="sm" color="muted" className="text-pretty">
                     該当する特許はありません。
                   </Paragraph>
@@ -197,7 +220,7 @@ export default async function CaseDetailPage({ params }: CaseDetailPageProps) {
         )}
       </section>
 
-      <LlmLogsSection logs={llmLogs} />
+      <LlmLogsSection caseId={caseItem.id} logs={llmLogs} />
     </div>
   );
 }

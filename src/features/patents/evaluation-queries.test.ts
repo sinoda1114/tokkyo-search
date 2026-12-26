@@ -12,6 +12,7 @@ import { cases, casePatents, patents } from "@/db/schema";
 import {
   getCasePatentStatus,
   getCasePatentStatusesByCase,
+  countEvaluationsByStatus,
   getEvaluatedPatentsByCase,
 } from "@/features/patents/evaluation-queries";
 
@@ -117,23 +118,41 @@ describe("getEvaluatedPatentsByCase", () => {
     expect(result).toHaveLength(0);
   });
 
-  it("評価済み特許が上限件数を超える場合は上限件数までに切り詰める", async () => {
+  it("重要なものから、同じ評価の中では新しく評価した順に並べ、上限で切っても重要なものを残す", async () => {
     await db.insert(cases).values({ id: "case-many", name: "多数評価案件" });
-    const LIMIT = 200;
-    const patentValues = Array.from({ length: LIMIT + 1 }, (_, i) => ({
-      id: `patent-many-${i}`,
-      publicationNumber: `JP-MANY-${i}-A`,
-    }));
-    await db.insert(patents).values(patentValues);
-    const casePatentValues = patentValues.map(({ id }) => ({
-      caseId: "case-many",
-      patentId: id,
-      status: "important" as const,
-    }));
-    await db.insert(casePatents).values(casePatentValues);
+    const evaluations = [
+      ["excluded-1", "excluded", 5],
+      ["reference-1", "reference", 4],
+      ["important-old", "important", 1],
+      ["important-new", "important", 2],
+      ["unrated-1", "unrated", 9],
+    ] as const;
+    await db
+      .insert(patents)
+      .values(evaluations.map(([id]) => ({ id, publicationNumber: `JP-${id}-A` })));
+    await db.insert(casePatents).values(
+      evaluations.map(([patentId, status, day]) => ({
+        caseId: "case-many",
+        patentId,
+        status,
+        updatedAt: new Date(2024, 0, day),
+      })),
+    );
 
-    const result = await getEvaluatedPatentsByCase("case-many");
-
-    expect(result.length).toBe(LIMIT);
+    const all = await getEvaluatedPatentsByCase("case-many");
+    expect(all.map((item) => item.patent.id)).toEqual([
+      "important-new",
+      "important-old",
+      "reference-1",
+      "excluded-1",
+    ]);
+    const limited = await getEvaluatedPatentsByCase("case-many", 2);
+    expect(limited.map((item) => item.patent.id)).toEqual(["important-new", "important-old"]);
+    expect(await countEvaluationsByStatus("case-many")).toEqual({
+      unrated: 1,
+      important: 2,
+      reference: 1,
+      excluded: 1,
+    });
   });
 });

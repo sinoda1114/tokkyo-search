@@ -1,17 +1,19 @@
 import { Heading, Paragraph } from "@heroui/react";
-import type { LlmLogRow } from "@/features/llm-logs/queries";
+import type { LlmLogSummary } from "@/features/llm-logs/queries";
 import { LLM_LOG_KIND_LABELS } from "@/features/llm-logs/labels";
 import { formatDateTime } from "@/lib/format";
+import { LlmLogDetails } from "./llm-log-details";
 
 interface LlmLogsSectionProps {
-  logs: LlmLogRow[];
+  caseId: string;
+  logs: LlmLogSummary[];
 }
 
 /**
  * 案件詳細ページに表示する「AI送受信ログ」セクション。
- * `getLlmLogsByCase` で取得した直近ログ一覧を、送受信内容は折りたたみ表示で提供する。
+ * `getLlmLogsByCase` で取得した直近ログ一覧を、送受信内容は開いたときに読み込む。
  */
-export function LlmLogsSection({ logs }: LlmLogsSectionProps) {
+export function LlmLogsSection({ caseId, logs }: LlmLogsSectionProps) {
   return (
     <section className="flex flex-col gap-3 rounded-[var(--radius)] border border-[var(--border)] p-4">
       <Heading level={2}>AI送受信ログ</Heading>
@@ -29,18 +31,7 @@ export function LlmLogsSection({ logs }: LlmLogsSectionProps) {
                 <span className="text-[var(--muted,gray)]">{log.model}</span>
                 <span className="text-[var(--muted,gray)]">{formatDateTime(log.createdAt)}</span>
               </div>
-              <details className="text-sm">
-                <summary className="cursor-pointer select-none">送信内容（プロンプト）</summary>
-                <pre className="mt-2 max-h-64 overflow-auto rounded-[var(--radius)] bg-[var(--muted-bg,#f5f5f5)] p-2 whitespace-pre-wrap">
-                  {log.requestPayload}
-                </pre>
-              </details>
-              <details className="text-sm">
-                <summary className="cursor-pointer select-none">受信内容（応答）</summary>
-                <pre className="mt-2 max-h-64 overflow-auto rounded-[var(--radius)] bg-[var(--muted-bg,#f5f5f5)] p-2 whitespace-pre-wrap">
-                  {log.responsePayload ?? "応答なし（エラー等）"}
-                </pre>
-              </details>
+              <LlmLogDetails caseId={caseId} logId={log.id} />
             </li>
           ))}
         </ul>

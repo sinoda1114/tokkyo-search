@@ -116,8 +116,8 @@ export function CaseEditForm({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0 flex-1">
+      <div className="flex flex-col items-start gap-4 sm:flex-row sm:justify-between">
+        <div className="w-full min-w-0 sm:flex-1">
           {!isEditing ? (
             <>
               <Heading level={1} className="text-balance">

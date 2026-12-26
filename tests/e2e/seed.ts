@@ -1,7 +1,8 @@
 import { createClient } from "@libsql/client";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/libsql";
 import { nanoid } from "nanoid";
-import { cases, patents, searchResults, searchRuns, searchTerms } from "../../src/db/schema";
+import { cases, llmLogs, patents, searchResults, searchRuns, searchTerms } from "../../src/db/schema";
 import { E2E_DB_FILE } from "./config";
 
 /**
@@ -53,6 +54,28 @@ export async function seedOriginalTerms(caseId: string, texts: string[]): Promis
           source: "user" as const,
         })),
       );
+  } finally {
+    client.close();
+  }
+}
+
+/** 画面幅を超えやすい長い語と、AI送受信ログ1件を、案件へ追加する。 */
+export async function seedLongTextAndLog(caseId: string, longText: string): Promise<void> {
+  const client = createClient({ url: `file:${E2E_DB_FILE}` });
+  try {
+    const db = drizzle(client);
+    await db.update(cases).set({ name: longText, memo: longText }).where(eq(cases.id, caseId));
+    await db
+      .insert(searchTerms)
+      .values({ id: nanoid(), caseId, termType: "original", text: longText });
+    await db.insert(llmLogs).values({
+      id: nanoid(),
+      kind: "expansion",
+      caseId,
+      requestPayload: "AIへ送信した内容",
+      responsePayload: "AIから受信した内容",
+      model: "test-model",
+    });
   } finally {
     client.close();
   }
