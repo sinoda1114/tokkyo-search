@@ -1,18 +1,14 @@
 /**
  * BigQuery JP派生テーブル（`patents_jp.publications`）向けの検索クエリを組み立てる。
- *
- * 重要な制約:
- * - BigQueryクライアントに一切依存しない純粋関数のみを置く（テスト容易性・env非依存のため）。
- * - 日付範囲（パーティションプルーニング）は必須。範囲指定なしのフルスキャンは許可しない。
- * - ユーザー入力（検索語・出願人・IPC）はすべて名前付きパラメータ経由で渡し、SQL文字列へ直接埋め込まない。
- * - claims_ja（請求項全文）は検索結果のSELECT列に含めない（スキャンコスト最小化）。
+ * 
+ * - 検索は日付範囲を必須にし、パーティションで読む量を抑える。
+ * - ユーザー入力はすべて名前付きパラメータで渡し、SQL へ直接埋め込まない。
  */
 
 import { normalizeForMatch } from "./normalize-text";
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
-/** BigQueryのプロジェクトID/データセットIDとして妥当な文字のみ許容する（識別子インジェクション対策）。 */
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9_-]+$/;
 
 const SEARCH_COLUMNS = [
@@ -28,9 +24,7 @@ const SEARCH_COLUMNS = [
   "ARRAY(SELECT DISTINCT c FROM UNNEST(ipc_codes) AS c) AS ipc_codes",
   "ARRAY(SELECT DISTINCT c FROM UNNEST(cpc_codes) AS c) AS cpc_codes",
   "cited_publications",
-  // LIMITで打ち切られる前の総ヒット件数をウィンドウ関数で同一クエリ内に含める。
-  // 件数だけを数えるための別クエリを発行するとスキャンコストが二重に発生するため、
-  // 必ずこの1クエリで本体の検索結果と総件数の両方を取得すること。
+  // 件数だけを別のクエリで数えると、スキャンの費用が二重にかかる。
   "COUNT(*) OVER() AS total_match_count",
 ] as const;
 
@@ -41,25 +35,12 @@ export interface SearchConditions {
   dateFrom: string;
   /** 検索対象の上限日（'YYYY-MM-DD'、必須）。 */
   dateTo: string;
-  /**
-   * 検索語グループ（先行技術調査における概念グループ化）。
-   * 外側の配列＝グループ（グループ間はAND結合）、内側の配列＝グループ内の語（OR結合）。
-   * 例: [["放熱","冷却","ヒートシンク"], ["半導体パッケージ","電子部品"]]
-   *   → (放熱 OR 冷却 OR ヒートシンク) AND (半導体パッケージ OR 電子部品)
-   * グループが1つだけの場合は従来どおりの単純なOR検索になる。
-   * 正規表現の特殊文字はリテラルとして扱われる。
-   */
+  /** 外側の配列がAND、内側の配列がOR。例: [["放熱","冷却"], ["半導体","電子部品"]] */
   termGroups: string[][];
-  /** 請求項（claims_ja）も検索対象に含めるか。デフォルトfalse。 */
   searchClaims?: boolean;
-  /** 出願人の部分一致（任意）。 */
   assignee?: string;
-  /** IPC前方一致（任意）。 */
   ipcPrefix?: string;
-  /**
-   * 総ヒット件数（LIMIT適用前）。クエリ組み立てへの入力ではなく、実行結果を
-   * `search_runs.conditions` へ保存する際に一緒に記録するための出力用フィールド。
-   */
+  /** 総ヒット件数（LIMIT適用前）。クエリの組み立てには使わず、`search_runs.conditions` への保存用。 */
   totalMatchCount?: number;
 }
 
@@ -85,7 +66,6 @@ function validateDate(value: string, label: string): void {
   }
 }
 
-/** 正規表現の特殊文字をエスケープし、REGEXP_CONTAINSでリテラル一致として扱えるようにする。 */
 function escapeRegexLiteral(term: string): string {
   return term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -96,7 +76,6 @@ function buildGroupPattern(group: string[]): string {
   return escaped.length === 1 ? escaped[0] : `(${escaped.join("|")})`;
 }
 
-/** 各グループをトリム・空文字除去し、語が1件も残らない空グループ自体を落とす。 */
 function normalizeTermGroups(termGroups: string[][]): string[][] {
   return termGroups
     .map((group) => group.map((term) => term.trim()).filter((term) => term.length > 0))
@@ -109,10 +88,6 @@ function buildTableRef(projectId: string, dataset: string): string {
   return `\`${projectId}.${dataset}.publications\``;
 }
 
-/**
- * 検索条件からBigQuery向けのSELECTクエリを組み立てる。
- * claims_jaはSELECT列に含めない（コスト最小化のため）。
- */
 export function buildSearchQuery(
   projectId: string,
   dataset: string,
@@ -176,10 +151,6 @@ export function buildSearchQuery(
   return { sql, params };
 }
 
-/**
- * 単一特許のclaims_ja（請求項全文）だけを取得する軽量クエリを組み立てる。
- * 検索結果一覧では取得しないclaims_jaを、詳細表示時にだけ個別取得するために使う。
- */
 export function buildClaimsLookupQuery(
   projectId: string,
   dataset: string,

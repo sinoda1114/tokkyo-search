@@ -16,16 +16,9 @@ export interface EvaluationControlProps {
   initialStatus: CasePatentStatus;
   initialComment?: string | null;
   initialExclusionReason?: string | null;
-  /** trueの場合コメント入力欄も表示する（特許詳細画面向け）。検索結果一覧では省略してコンパクトに表示する。 */
   showComment?: boolean;
 }
 
-/**
- * 特許の評価（重要/参考/対象外）を選ぶコントロール。
- * `対象外`選択時は理由入力欄を表示し、理由が空のままでは保存できない
- * （`ratePatent` 側もZodでバリデーションするが、ここでは送信前にUIで防ぐ）。
- * 検索結果一覧・特許詳細画面の両方から使う想定。
- */
 export function EvaluationControl({
   caseId,
   patentId,

@@ -5,6 +5,7 @@ import {
   type Schema,
 } from "@google/genai";
 import { z } from "zod";
+import { isMockExternalApisEnabled } from "@/lib/mock-external-apis";
 import { env } from "@/lib/env";
 import { logLlmCall, type LogLlmCallEntry } from "@/lib/llm-log";
 import { withTimeout } from "@/lib/with-timeout";
@@ -26,16 +27,6 @@ const REQUEST_TIMEOUT_MS = 60_000;
 const SCHEMA_RETRY_NOTE =
   "\n\n直前の出力は指定されたJSONスキーマに厳密に従っていませんでした。指定されたJSONスキーマに厳密に従って、もう一度JSONのみを出力してください。";
 
-/**
- * E2Eテスト専用のモックモード判定。
- * `MOCK_EXTERNAL_APIS=1` が設定されている場合のみ有効になり、実際のGemini呼び出しを行わない。
- * 本番環境で誤って有効化されないよう、値は厳密に "1" のときのみtrueとする。
- */
-function isMockExternalApisEnabled(): boolean {
-  return process.env.MOCK_EXTERNAL_APIS === "1";
-}
-
-/** E2Eテスト用の固定フィクスチャ（検索語展開）。 */
 const MOCK_EXPANSION_RESULT: ExpansionResult = {
   terms: [
     { type: "synonym", text: "放熱機構", sourceTerm: "放熱構造" },
@@ -44,7 +35,6 @@ const MOCK_EXPANSION_RESULT: ExpansionResult = {
   ],
 };
 
-/** E2Eテスト用の固定フィクスチャ（特許解析）。 */
 const MOCK_ANALYSIS_RESULT: AnalysisResult = {
   overview: "半導体パッケージの放熱構造に関する発明の概要（E2Eテスト用フィクスチャ）。",
   background: "従来の半導体パッケージは放熱性に課題があった。",
@@ -58,10 +48,6 @@ const MOCK_ANALYSIS_RESULT: AnalysisResult = {
 
 let cachedClient: GoogleGenAI | undefined;
 
-/**
- * Gemini SDKクライアントの遅延初期化。
- * モジュールimport時にはenvへアクセスしない（呼び出し時に初めて GEMINI_API_KEY を検証する）。
- */
 function getGeminiClient(): GoogleGenAI {
   if (!cachedClient) {
     cachedClient = new GoogleGenAI({ apiKey: env.GEMINI_API_KEY });
@@ -88,7 +74,7 @@ function getErrorMessage(error: unknown): string {
 
 type LogContext = Pick<LogLlmCallEntry, "kind" | "caseId" | "patentId">;
 
-/** ログ保存の失敗が本処理（検索語展開・特許解析）の結果を握りつぶさないよう、ベストエフォートで記録する。 */
+/** ログの保存に失敗しても、本処理の結果は返す。 */
 async function logBestEffort(entry: LogLlmCallEntry): Promise<void> {
   try {
     await logLlmCall(entry);
@@ -177,11 +163,7 @@ function parseAndValidate<T>(text: string, schema: z.ZodType<T>): ParseResult<T>
   return { success: true, data: parsed.data };
 }
 
-/**
- * JSON構造化出力を要求し、Zodスキーマで再検証する（SDKのresponseSchemaだけを信用しない）。
- * 検証に失敗した場合は「スキーマに厳密に従ってください」という一文を追記して1回だけ再送する。
- * それでも失敗した場合は GeminiValidationError を投げる。
- */
+/** SDK の `responseSchema` だけでは形が保証されないため、Zod で検証し、合わなければ1回だけ再送する。 */
 async function generateStructured<T>(
   prompt: string,
   responseSchema: Schema,
@@ -206,10 +188,6 @@ async function generateStructured<T>(
   );
 }
 
-/**
- * ユーザー入力語から類義語・上位/下位概念・材質・機能・効果・英語表現を展開する。
- * 入力語から直接導ける語のみを提案させ、発明内容の推測はさせない（プロンプト側で強制）。
- */
 export async function generateExpansion(
   terms: string[],
   technicalField?: string,
@@ -227,15 +205,7 @@ export async function generateExpansion(
   );
 }
 
-/**
- * 特許文献（title/abstract/claims）を解析し、概要・背景技術・課題・解決手段・効果等を構造化抽出する。
- * 提供された本文にない内容を事実として出力させず、特許性・新規性・進歩性の断定もさせない
- * （プロンプト側で強制し、結果はZodで再検証する）。
- *
- * `caseId` はどの案件の詳細画面から実行された解析かをログ（`llm_logs.caseId`）に残すために渡す。
- * 案件詳細のAI送受信ログ一覧は `caseId` 一致で抽出するため、これを渡さないとログが永遠に表示されない
- * （呼び出し元は `getOrRunAnalysis` 経由でAPIルートのURLから受け取ったcaseIdを渡すこと）。
- */
+/** `caseId` を渡さないと、案件詳細の AI 送受信ログに出ない。 */
 export async function analyzePatent(
   patent: AnalysisPatentInput,
   patentId?: string,

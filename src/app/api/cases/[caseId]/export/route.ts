@@ -6,7 +6,6 @@ import { parseSavedConditions, type SavedSearchConditions } from "@/features/pat
 import { CASE_PATENT_STATUS_LABELS } from "@/features/patents/evaluation-options";
 import { formatDateTime } from "@/lib/format";
 
-// 都度DBの最新状態でCSVを生成するため force-dynamic（キャッシュしない）。
 export const dynamic = "force-dynamic";
 
 interface RouteContext {
@@ -15,10 +14,6 @@ interface RouteContext {
 
 const CSV_BOM = "\uFEFF";
 
-/**
- * CSVフィールドをエスケープする。カンマ・ダブルクォート・改行を含む場合のみ
- * ダブルクォートで囲み、内部のダブルクォートは2重化する（RFC 4180）。
- */
 function toCsvField(rawValue: string): string {
   // 先頭が記号の値は表計算ソフトが数式として実行しうるため、文字列として扱わせる。
   const value = /^[=+\-@\t\r]./.test(rawValue) ? `'${rawValue}` : rawValue;
@@ -32,7 +27,6 @@ function toCsvRow(fields: string[]): string {
   return fields.map(toCsvField).join(",");
 }
 
-/** 検索条件を人が読める1つのテキストにまとめる。 */
 function formatConditions(conditions: SavedSearchConditions): string {
   const parts: string[] = [];
   if (conditions.dateFrom && conditions.dateTo) {
@@ -110,16 +104,10 @@ function buildCaseExportCsv(
   return CSV_BOM + lines.join("\r\n") + "\r\n";
 }
 
-/** ファイル名に使えない文字（パス区切り・制御文字等）を除去する。 */
 function sanitizeFileNameSegment(value: string): string {
   return value.replace(/[\\/:*?"<>|\r\n]/g, "").trim();
 }
 
-/**
- * 案件の評価済み特許一覧・検索実行履歴をCSV（UTF-8 BOM付き）でエクスポートする。
- * 弁理士が依頼者・審査対応向けの報告書を作成する際、手作業転記なしでそのまま
- * Excelへ取り込める形式にする。
- */
 export async function GET(_request: Request, { params }: RouteContext): Promise<Response> {
   const { caseId } = await params;
 

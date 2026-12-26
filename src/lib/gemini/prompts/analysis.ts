@@ -9,10 +9,6 @@ export interface AnalysisPatentInput {
   claims: string | null;
 }
 
-/**
- * 特許文献解析用のプロンプトを組み立てる。
- * 純粋関数（env・ネットワーク・DBに触れない）。
- */
 export function buildAnalysisPrompt(patent: AnalysisPatentInput): string {
   const abstractText = patent.abstract ?? NOT_AVAILABLE_TEXT;
   const claimsText = patent.claims ?? NOT_AVAILABLE_TEXT;

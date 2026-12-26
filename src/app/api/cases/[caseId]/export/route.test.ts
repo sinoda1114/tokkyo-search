@@ -128,8 +128,24 @@ describe("GET /api/cases/[caseId]/export", () => {
     expect(text).toContain("有力な先行文献");
     expect(text).toContain("JP2021-000002A");
     expect(text).toContain("対象外");
-    // カンマを含むフィールドはダブルクォートで囲みエスケープされる
     expect(text).toContain('"技術分野が異なる, 参考にならない"');
+  });
+
+  it("引用符と改行を含む値を、1つの欄として出力する", async () => {
+    getCaseByIdMock.mockResolvedValue({
+      id: "case-1",
+      name: '「"放熱"」\n案件',
+      referenceNumber: null,
+      technicalField: null,
+      memo: null,
+    });
+    getEvaluatedPatentsByCaseMock.mockResolvedValue([]);
+    getSearchRunsByCaseMock.mockResolvedValue([]);
+
+    const response = await GET(new Request("http://localhost/api/cases/case-1/export"), buildContext("case-1"));
+    const text = await response.text();
+
+    expect(text).toContain('名称,"「""放熱""」\n案件"\r\n');
   });
 
   it("検索実行履歴（実行日時・使用検索語・条件・件数）をCSVに含める", async () => {

@@ -8,7 +8,6 @@ import { getCasePatentStatusesByCase } from "@/features/patents/evaluation-queri
 import { formatBytesBilled, formatDateTime } from "@/lib/format";
 import { EvaluationControl } from "./evaluation-control";
 
-// 検索結果は都度DBの最新状態を反映するため force-dynamic（キャッシュしない）。
 export const dynamic = "force-dynamic";
 
 const ABSTRACT_PREVIEW_LENGTH = 120;
@@ -17,11 +16,7 @@ interface SearchRunPageProps {
   params: Promise<{ caseId: string; runId: string }>;
 }
 
-/**
- * 総ヒット件数（LIMIT適用前）とLIMIT・ソート順（日付が新しい順であり関連度順ではない）の
- * 関係を明示するメッセージを組み立てる。totalMatchCountが未記録の古い検索実行（本機能追加前）
- * では、これまでどおりresultCountのみを表示する。
- */
+/** 並びは関連度ではなく日付の新しい順。総ヒット件数は、記録を始める前の検索実行には無い。 */
 function formatTotalCountMessage(totalMatchCount: number | undefined, resultCount: number): string {
   if (totalMatchCount === undefined) {
     return `${resultCount}件`;

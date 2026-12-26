@@ -4,11 +4,6 @@ import type { Patent } from "./queries";
 
 export type CasePatentRow = typeof casePatents.$inferSelect;
 
-/**
- * 案件・特許の組み合わせに対する評価を1件取得する。存在しない場合はundefinedを返す
- * （評価が未保存＝未評価とみなす。呼び出し側で"unrated"扱いにする）。
- * `@/db/client` は関数呼び出し時に遅延インポートする（他featureと同じパターン）。
- */
 export async function getCasePatentStatus(
   caseId: string,
   patentId: string,
@@ -22,11 +17,7 @@ export async function getCasePatentStatus(
   return rows[0];
 }
 
-/**
- * 案件に紐づく評価を一括取得する（未評価＝行が存在しない特許は含まれない）。
- * 検索結果一覧のように多数の特許を1画面に表示する場合、行ごとに`getCasePatentStatus`を
- * 呼ぶとN+1になるため、呼び出し側でMap化して各行にpropsとして渡す想定。
- */
+/** 案件の評価をまとめて取得する。一覧で行ごとに `getCasePatentStatus` を呼ぶと N+1 になるため。 */
 export async function getCasePatentStatusesByCase(caseId: string): Promise<CasePatentRow[]> {
   const { db } = await import("@/db/client");
   return db.select().from(casePatents).where(eq(casePatents.caseId, caseId));

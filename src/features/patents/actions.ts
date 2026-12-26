@@ -9,10 +9,6 @@ import { fetchAndCacheClaims } from "./claims-service";
 // 請求項が見つからない特許では毎回BigQueryを呼ぶため、同一IPからの連打を抑制する。
 const CLAIMS_RATE_LIMIT = { limit: 10, windowMs: 60_000 };
 
-/**
- * 特許詳細画面の「請求項を取得」ボタンから呼ばれるServer Action。
- * Client Componentから直接呼び出す想定（FormDataを介さずpatentIdを受け取る）。
- */
 export async function loadClaims(
   patentId: string,
 ): Promise<ActionResult<{ claimsText: string | null }>> {

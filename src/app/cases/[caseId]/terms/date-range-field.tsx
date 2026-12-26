@@ -30,10 +30,7 @@ function toDateValue(value: string): DateValue | null {
   }
 }
 
-/**
- * BigQuery検索の対象期間入力。開始日・終了日をひとつのカレンダーUI（HeroUI DateRangePicker）で選択させる。
- * 未来日は選択不可にする（公開特許は過去日にしか存在しないため）。
- */
+/** 検索対象期間の入力。カレンダーでは未来の日付を選べない。 */
 export function DateRangeField({
   label,
   dateFrom,

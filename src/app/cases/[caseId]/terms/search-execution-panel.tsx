@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Alert, Button, Checkbox, Heading, Input, Label, Paragraph, Spinner, TextField } from "@heroui/react";
 import { today } from "@internationalized/date";
 import type { SearchTermsByType, SearchTermRow } from "@/features/search-terms/queries";
+import { resolveRootId } from "@/features/search-terms/term-root";
 import { TERM_TYPE_LABELS, TERM_TYPE_ORDER } from "@/features/search-terms/term-type-labels";
 import { collectFieldErrors, searchRequestSchema } from "@/features/patent-search/validation";
 import { DISPLAY_TIME_ZONE } from "@/lib/format";
@@ -29,7 +30,6 @@ interface SelectableTerm {
   label: string;
 }
 
-/** 概念グループ（先行技術調査のAND検索単位）。ルート語（`parentTermId`がnullの語）ごとにまとまる。 */
 interface TermGroup {
   rootId: string;
   rootLabel: string;
@@ -46,29 +46,6 @@ interface TouchedFields {
 
 const INITIAL_TOUCHED: TouchedFields = { termIds: false, dateFrom: false, dateTo: false };
 
-/**
- * `parentTermId`をルート（`parentTermId`がnullの語）まで辿り、そのルートのidを返す。
- * `search-service.ts`の`resolveRootId`とロジックを揃えている（検索実行時のグループ化と
- * 画面上のグループ表示を一致させるため）。
- */
-function resolveRootId(term: SearchTermRow, byId: Map<string, SearchTermRow>): string {
-  let current: SearchTermRow = term;
-  const visited = new Set<string>([current.id]);
-  while (current.parentTermId) {
-    const parent = byId.get(current.parentTermId);
-    if (!parent || visited.has(parent.id)) {
-      break;
-    }
-    visited.add(parent.id);
-    current = parent;
-  }
-  return current.id;
-}
-
-/**
- * 検索語を概念グループ（ルートが同じもの同士）にセクション分けする。
- * グループ・グループ内の語の順序は、いずれも既存の`TERM_TYPE_ORDER`表示順に従う。
- */
 function groupTerms(termsByType: SearchTermsByType): TermGroup[] {
   const allTerms: SearchTermRow[] = TERM_TYPE_ORDER.flatMap((type) => termsByType[type]);
   const byId = new Map(allTerms.map((term) => [term.id, term]));
@@ -112,8 +89,7 @@ export function SearchExecutionPanel({ caseId, termsByType }: SearchExecutionPan
     () => termGroups.flatMap((group) => group.terms),
     [termGroups],
   );
-  // 「除外した語のID」だけを保持する設計にすることで、新しく登録・AI展開で追加された検索語は
-  // 何もしなくても自動的に選択済み（検索対象）になる。ユーザーが個別に外した語だけ覚えておく。
+  // 外した語だけを覚える。後から登録した語が、何もしなくても検索対象になる。
   const [deselectedTermIds, setDeselectedTermIds] = useState<Set<string>>(new Set());
   const [dateFrom, setDateFrom] = useState(() => getDefaultDateRange().from);
   const [dateTo, setDateTo] = useState(() => getDefaultDateRange().to);
@@ -130,7 +106,6 @@ export function SearchExecutionPanel({ caseId, termsByType }: SearchExecutionPan
     [selectableTerms, deselectedTermIds],
   );
 
-  // 送信前でも各フィールドの妥当性をリアルタイムに把握し、「送信して初めてエラーに気づく」を防ぐ。
   const fieldErrors = useMemo(() => {
     const parsed = searchRequestSchema.safeParse({
       termIds: selectedTermIds,
@@ -177,8 +152,6 @@ export function SearchExecutionPanel({ caseId, termsByType }: SearchExecutionPan
     });
 
     if (!parsed.success) {
-      // 各項目の指摘はフィールド直下にインライン表示するが、それだけでは気づきにくいため
-      // 最初のエラー項目へフォーカスを移動する。
       const fieldErrorsOnSubmit = collectFieldErrors(parsed.error);
       if (fieldErrorsOnSubmit.termIds) {
         termsGroupRef.current?.focus();

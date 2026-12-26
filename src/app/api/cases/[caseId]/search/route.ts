@@ -7,7 +7,6 @@ import { BigQueryCostLimitError } from "@/lib/bigquery/cost-guard";
 import { BigQueryTimeoutError } from "@/lib/bigquery/errors";
 import { rejectCrossSite, rejectTooManyRequests } from "@/lib/api-guard";
 
-// BigQuery呼び出しを伴うため常に動的に実行する（ビルド時の静的評価・キャッシュ対象にしない）。
 export const dynamic = "force-dynamic";
 
 // BigQueryはクエリごとに課金が発生するため、同一IPからの連打を抑制する。
@@ -21,11 +20,6 @@ function extractErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "検索の実行に失敗しました";
 }
 
-/**
- * 案件に紐づく検索語・検索条件からBigQuery検索を実行する。
- * コスト上限超過（BigQueryCostLimitError）と入力不正（SearchValidationError）は400、
- * それ以外の予期しないエラーは500として返す。
- */
 export async function POST(request: Request, { params }: RouteContext): Promise<Response> {
   const crossSite = rejectCrossSite(request);
   if (crossSite) {

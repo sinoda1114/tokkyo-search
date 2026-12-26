@@ -120,7 +120,6 @@ describe("POST /api/patents/[patentId]/analysis", () => {
     getPatentByIdMock.mockResolvedValue({ id: "patent-1" });
     getOrRunAnalysisMock.mockResolvedValue({ overview: "概要" });
 
-    // 解析エンドポイントの上限（1分間に10回）まではgetOrRunAnalysisが呼ばれる。
     for (let i = 0; i < 10; i += 1) {
       const okResponse = await POST(
         buildRequest("http://localhost/api/patents/patent-1/analysis"),

@@ -6,7 +6,6 @@ import { generateExpansion } from "@/lib/gemini/client";
 import { GeminiRequestError, GeminiValidationError } from "@/lib/gemini/errors";
 import { rejectCrossSite, rejectTooManyRequests } from "@/lib/api-guard";
 
-// Gemini呼び出しを伴うため常に動的に実行する（ビルド時の静的評価・キャッシュ対象にしない）。
 export const dynamic = "force-dynamic";
 
 // Gemini呼び出しごとに課金が発生するため、同一IPからの連打を抑制する。
@@ -29,10 +28,6 @@ interface RouteContext {
   params: Promise<{ caseId: string }>;
 }
 
-/**
- * 案件に紐づく検索語をGeminiへ送り、類義語・上位/下位概念等の展開候補を返す。
- * 実際のDB保存は行わない（UIがユーザーの選択を受けて `saveSelectedExpansions` を呼ぶ2段階UI）。
- */
 export async function POST(request: Request, { params }: RouteContext): Promise<Response> {
   const crossSite = rejectCrossSite(request);
   if (crossSite) {

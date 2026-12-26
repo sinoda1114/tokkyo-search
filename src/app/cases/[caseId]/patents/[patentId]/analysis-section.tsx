@@ -15,7 +15,6 @@ interface AnalysisSectionProps {
   caseId: string;
   patentId: string;
   initialAnalysis: AnalysisState;
-  /** 請求項全文（`patents.claimsText`）が取得済みかどうか。解析の案内文言の出し分けに使う。 */
   hasClaimsText: boolean;
   termGroups: TermGroupRoot[];
 }
@@ -53,18 +52,7 @@ const CLAIMS_MISSING_NOTICE =
 const CLAIMS_AVAILABLE_REMINDER =
   "請求項を取得済みです。請求項を含めて解析し直せます。";
 
-/**
- * AI文献解析セクション。
- * 未解析なら実行ボタンを表示し、`/api/patents/[patentId]/analysis` をPOSTして結果を取得する。
- * 既存の解析結果があれば `initialAnalysis` としてサーバーから渡され、即座に表示する。
- *
- * `hasClaimsText` は請求項の取得状況を伝えるプロパティで、`page.tsx` からサーバー側の
- * `patent.claimsText` に基づいて渡される。請求項セクションで新たに請求項を取得すると
- * `router.refresh()` が呼ばれ、このpropが更新される（`claims-section.tsx` 参照）。
- * `claimsIncludedInResult` は「現在表示中の解析結果が請求項ありの状態で実行されたか」を
- * このセッション内で追跡するためのローカル状態（DBには保存しない。`patent_analyses` の
- * スキーマは変更しない方針のため、再解析を促す案内はクライアント側の推定に留める）。
- */
+/** `claimsIncludedInResult` は DB に保存しないため、再解析の案内はこの画面を開いている間の推定になる。 */
 export function AnalysisSection({
   caseId,
   patentId,

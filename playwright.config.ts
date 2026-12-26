@@ -2,20 +2,8 @@ import { defineConfig, devices } from "@playwright/test";
 import { E2E_BASE_URL, E2E_DB_FILE, E2E_DIST_DIR, E2E_PORT } from "./tests/e2e/config";
 
 /**
- * E2E（Playwright）設定。
- *
- * 重要な設計判断:
- * - BigQuery/GeminiはRoute Handler内（サーバーサイド）から呼ばれるため、ブラウザの
- *   ネットワークインターセプト（page.route）では止められない。代わりに `MOCK_EXTERNAL_APIS=1`
- *   をwebServerの環境変数として渡し、`src/lib/bigquery/client.ts` / `src/lib/gemini/client.ts`
- *   側の分岐で固定フィクスチャを返させる（実API課金・非決定性を避ける）。
- * - Turso本番DBの代わりに、E2E専用のローカルファイルDB（`file:./e2e-test.db`）を使う。
- *   `webServer.command` の中で `tests/e2e/prepare-db.ts` を `next dev` の起動前に直接実行し、
- *   マイグレーションを流してから起動する（`globalSetup` オプションは使わない。このPlaywright
- *   バージョンでは内部タスク順序上 `webServer`（プラグイン）のセットアップの方が先に走ってしまい、
- *   テーブル未作成のDBに対してNext.jsがリクエストを受け始めてしまうため）。
- * - 既存の対話的な `next dev`（既定ポート3000・既定 `.next`）と衝突しないよう、
- *   ポート・distDirともに分離する。
+ * BigQuery と Gemini はサーバー側から呼ぶので `page.route` では止められない。`MOCK_EXTERNAL_APIS=1` で固定の応答に替える。
+ * DB の準備に `globalSetup` を使わないのは、`webServer` の起動の方が先に走るため。
  */
 export default defineConfig({
   testDir: "./tests/e2e",

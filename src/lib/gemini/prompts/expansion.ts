@@ -1,7 +1,3 @@
-/**
- * 検索語展開用のプロンプトを組み立てる。
- * 純粋関数（env・ネットワーク・DBに触れない）。
- */
 export function buildExpansionPrompt(terms: string[], technicalField?: string): string {
   const termList = terms.map((term) => `- ${term}`).join("\n");
   const fieldLine = technicalField ? `技術分野: ${technicalField}` : "技術分野: 指定なし";

@@ -1,22 +1,10 @@
 import { Type, type Schema } from "@google/genai";
 import { z } from "zod";
+import { searchTermTypeValues } from "@/db/schema";
 
-/**
- * 検索語展開で提案する語のタイプ。
- * `src/db/schema.ts` の `searchTermTypeValues` から `original`（ユーザー入力そのもの）を除いた語彙と一致させること。
- */
-export const expansionTermTypeValues = [
-  "synonym",
-  "broader",
-  "narrower",
-  "material",
-  "function",
-  "effect",
-  "english",
-] as const;
-export type ExpansionTermType = (typeof expansionTermTypeValues)[number];
-
-export const expansionTermTypeSchema = z.enum(expansionTermTypeValues);
+export const expansionTermTypeSchema = z.enum(searchTermTypeValues).exclude(["original"]);
+export const expansionTermTypeValues = expansionTermTypeSchema.options;
+export type ExpansionTermType = z.infer<typeof expansionTermTypeSchema>;
 
 export const expansionResultSchema = z.object({
   terms: z.array(
@@ -29,7 +17,6 @@ export const expansionResultSchema = z.object({
 });
 export type ExpansionResult = z.infer<typeof expansionResultSchema>;
 
-/** `@google/genai` の `config.responseSchema` に渡すためのスキーマ定義。 */
 export const expansionResponseSchema: Schema = {
   type: Type.OBJECT,
   properties: {
@@ -76,7 +63,6 @@ export const analysisResultSchema = z.object({
 });
 export type AnalysisResult = z.infer<typeof analysisResultSchema>;
 
-/** `@google/genai` の `config.responseSchema` に渡すためのスキーマ定義。 */
 export const analysisResponseSchema: Schema = {
   type: Type.OBJECT,
   properties: {

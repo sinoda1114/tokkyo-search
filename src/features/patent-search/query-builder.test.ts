@@ -94,7 +94,6 @@ describe("buildSearchQuery", () => {
       });
       expect(result.params.pattern0).toBe("(半導体|パッケージ)");
       expect(result.params.pattern1).toBeUndefined();
-      // 単一グループのときはAND結合が1個だけなので、グループ間ANDの余計な括弧は増えない。
       expect(result.sql.match(/REGEXP_CONTAINS\(NORMALIZE_AND_CASEFOLD\(title_ja, NFKC\), @pattern0\)/g)).toHaveLength(1);
     });
 

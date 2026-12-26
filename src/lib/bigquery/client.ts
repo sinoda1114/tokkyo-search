@@ -1,4 +1,5 @@
 import { BigQuery } from "@google-cloud/bigquery";
+import { isMockExternalApisEnabled } from "@/lib/mock-external-apis";
 import { env } from "@/lib/env";
 import type { BuiltQuery } from "@/features/patent-search/query-builder";
 import { withTimeout } from "@/lib/with-timeout";
@@ -13,14 +14,12 @@ export interface QueryExecutionResult<T> {
   totalBytesProcessed: number;
 }
 
-/** サービスアカウントキーJSONのうち、認証に必要な最小限の形。 */
 interface ServiceAccountKey {
   client_email: string;
   private_key: string;
   project_id?: string;
 }
 
-/** dryRun/実行ジョブのmetadataから読み取りたい統計情報の最小限の形。 */
 interface QueryJobMetadata {
   statistics?: {
     query?: {
@@ -47,16 +46,6 @@ function parseServiceAccountKey(base64Key: string): ServiceAccountKey {
   return parsed;
 }
 
-/**
- * E2Eテスト専用のモックモード判定。
- * `MOCK_EXTERNAL_APIS=1` が設定されている場合のみ有効になり、実際のBigQuery呼び出しを行わない。
- * 本番環境で誤って有効化されないよう、値は厳密に "1" のときのみtrueとする。
- */
-function isMockExternalApisEnabled(): boolean {
-  return process.env.MOCK_EXTERNAL_APIS === "1";
-}
-
-/** E2Eテスト用の固定フィクスチャ行（`query-builder.ts` の SEARCH_COLUMNS と対応する形）。 */
 const MOCK_SEARCH_ROW = {
   publication_number: "JP2020-000001A",
   application_number: "JP2019-000001",
@@ -78,10 +67,6 @@ const MOCK_ESTIMATED_BYTES = 1_000_000;
 
 let cachedClient: BigQuery | undefined;
 
-/**
- * BigQueryクライアントを遅延初期化して返す。
- * モジュールimport時にはenvへアクセスしない（テストでのimportを壊さないため）。
- */
 export function getBigQueryClient(): BigQuery {
   if (cachedClient) return cachedClient;
   const credentials = parseServiceAccountKey(env.GCP_SERVICE_ACCOUNT_KEY);
@@ -92,7 +77,6 @@ export function getBigQueryClient(): BigQuery {
   return cachedClient;
 }
 
-/** dryRun実行でクエリのスキャン見積もりバイト数を取得する（実クエリは実行しない）。 */
 export async function estimateQueryBytes(query: BuiltQuery): Promise<number> {
   if (isMockExternalApisEnabled()) {
     return MOCK_ESTIMATED_BYTES;

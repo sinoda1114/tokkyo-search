@@ -3,17 +3,10 @@ import { nanoid } from "nanoid";
 import { env } from "@/lib/env";
 import { patents } from "@/db/schema";
 import { runSearchQuery } from "@/lib/bigquery/client";
+import { normalizeBigQueryDate, type BigQueryDateLike } from "@/lib/bigquery/date";
 import type { BuiltQuery } from "@/features/patent-search/query-builder";
 import { toPublicationNumberCandidates } from "./publication-number";
 
-/**
- * 公開番号から特許1件を直接取得するためのBigQueryクエリ。
- *
- * `query-builder.ts` の `buildSearchQuery` / `buildClaimsLookupQuery` と同じ設計制約に従う
- * （識別子はホワイトリスト検証、ユーザー入力はパラメータ経由、claims_jaはSELECTに含めない）。
- * `buildClaimsLookupQuery` と同様、単一publicationNumberの完全一致・LIMIT 1のため
- * 日付範囲（パーティションプルーニング）は要求しない。
- */
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9_-]+$/;
 
 const LOOKUP_COLUMNS = [
@@ -66,10 +59,6 @@ export function buildPatentLookupQuery(
   return { sql, params };
 }
 
-/** BigQueryのDATE型は `{ value: string }` 形式で返る場合がある（プレーン文字列の場合もある）。 */
-type BigQueryDateLike = string | { value: string } | null | undefined;
-
-/** `buildPatentLookupQuery` の結果1行の形（`LOOKUP_COLUMNS` と対応する）。 */
 interface PatentLookupRow {
   publication_number: string;
   application_number: string | null;
@@ -83,13 +72,6 @@ interface PatentLookupRow {
   ipc_codes: string[] | null;
   cpc_codes: string[] | null;
   cited_publications: string[] | null;
-}
-
-function normalizeBigQueryDate(value: BigQueryDateLike): string | null {
-  if (!value) return null;
-  if (typeof value === "string") return value;
-  if (typeof value === "object" && typeof value.value === "string") return value.value;
-  return null;
 }
 
 export interface PatentLookupResult {

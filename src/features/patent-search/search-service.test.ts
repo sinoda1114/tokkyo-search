@@ -212,7 +212,6 @@ describe("runSearch", () => {
 
   it("query-builderに渡す条件が正しく組み立てられる（termIdsから実テキストを解決し、独立したルート語は別グループになる）", async () => {
     await seedCase("case-2");
-    // parentTermIdを持たない語は互いに独立したルート＝別グループとして扱われる。
     await seedTerm("term-a", "case-2", "半導体");
     await seedTerm("term-b", "case-2", "放熱構造");
     runSearchQueryMock.mockResolvedValue({ rows: [], totalBytesProcessed: 0 });
@@ -458,7 +457,6 @@ describe("runSearch", () => {
       await seedTerm("root-11b", "case-11", "半導体パッケージ");
       runSearchQueryMock.mockResolvedValue({ rows: [], totalBytesProcessed: 0 });
 
-      // root-11bだけを選択（root-11aのグループは対象から外れている想定）
       await runSearch({
         caseId: "case-11",
         termIds: ["root-11b"],

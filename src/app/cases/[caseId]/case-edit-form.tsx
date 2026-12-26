@@ -16,16 +16,11 @@ interface CaseEditFormProps {
   initialTechnicalField: string | null;
 }
 
-/** redirect()が投げる特殊なエラー（NEXT_REDIRECT）かどうかを判定する。 */
 function isRedirectError(error: unknown): boolean {
   const digest = (error as { digest?: unknown } | null)?.digest;
   return typeof digest === "string" && digest.startsWith("NEXT_REDIRECT");
 }
 
-/**
- * 案件名・管理番号・技術分野のインライン編集フォームと、案件削除ボタンを提供する。
- * `case-memo-editor.tsx` の表示/編集切り替えパターンを踏襲する。
- */
 export function CaseEditForm({
   caseId,
   initialName,

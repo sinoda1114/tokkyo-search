@@ -21,7 +21,6 @@ const createCaseSchema = z.object({
 
 const updateMemoSchema = z.string().trim().max(MEMO_MAX_LENGTH, `メモは${MEMO_MAX_LENGTH}文字以内で入力してください`);
 
-// 案件名・管理番号・技術分野の編集は作成時と同じ制約を課す（メモは対象外＝updateCaseMemoの担当）。
 const updateCaseSchema = createCaseSchema.omit({ memo: true });
 
 export interface CreateCaseFormState {
@@ -46,11 +45,6 @@ function readField(formData: FormData, key: string): string {
   return typeof value === "string" ? value : "";
 }
 
-/**
- * 案件作成フォームのServer Action。
- * Zodバリデーション → DB保存 → 作成した案件の詳細ページへredirect。
- * `@/db/client` は呼び出し時に遅延インポートする（他featureの`llm-log.ts`と同じパターン）。
- */
 export async function createCase(
   _prevState: CreateCaseFormState,
   formData: FormData,
@@ -88,10 +82,6 @@ export async function createCase(
   redirect(`/cases/${id}`);
 }
 
-/**
- * 案件メモをインライン編集で更新する。フォーム送信ではなくClient Componentから
- * 直接呼び出す想定（FormDataを介さずcaseIdとmemoを受け取る）。
- */
 export async function updateCaseMemo(
   caseId: string,
   memo: string,
@@ -117,12 +107,6 @@ export interface UpdateCaseInput {
   technicalField?: string;
 }
 
-/**
- * 案件名・管理番号・技術分野を更新するServer Action。
- * 作成時（createCase）と同じバリデーション制約を再利用する（`updateCaseSchema` は
- * `createCaseSchema` からmemoを除いたもの）。フォーム送信ではなくClient Componentから
- * 直接呼び出す想定（`updateCaseMemo` と同じパターン）。
- */
 export async function updateCase(caseId: string, input: UpdateCaseInput): Promise<ActionResult> {
   const parsed = updateCaseSchema.safeParse({
     name: input.name,
@@ -148,15 +132,7 @@ export async function updateCase(caseId: string, input: UpdateCaseInput): Promis
   return updated.length > 0 ? { ok: true } : { ok: false, message: CASE_NOT_FOUND_MESSAGE };
 }
 
-/**
- * 案件を削除するServer Action。削除後は案件一覧へredirectする。
- *
- * `search_terms` / `search_runs` / `case_patents` は `cases.id` へのFK制約に
- * `ON DELETE CASCADE` が設定されているためDB側で自動的に削除される（`drizzle/0000_*.sql` 参照）。
- * 一方 `llm_logs.case_id` にはFK制約が存在しない（意図的にpatentId/caseIdどちらも任意の
- * ログ用カラムとして設計されている）ため、案件削除時にオーファンとして残ってしまう。
- * スキーマ変更はできない前提のため、ここでアプリケーション側から明示的に削除する。
- */
+/** `llm_logs.case_id` には外部キーが無いので、案件のログはここで明示的に消す。 */
 export async function deleteCase(caseId: string): Promise<void> {
   const { db } = await import("@/db/client");
   await db.delete(llmLogs).where(eq(llmLogs.caseId, caseId));

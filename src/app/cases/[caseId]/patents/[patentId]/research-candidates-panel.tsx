@@ -40,11 +40,6 @@ interface CandidateGroup {
   items: CandidateItem[];
 }
 
-/**
- * キーワード検索語として登録可能な候補（特徴的な技術用語・再検索候補語）のみをグループ化する。
- * 「引用文献」（公開特許番号の文字列）はタイトル・要約への正規表現検索語としては機能しないため、
- * ここには含めない（`CitedReferencesSection` で公開番号から直接特許詳細を開くボタンとして表示する）。
- */
 function buildCandidateGroups(analysis: AnalysisResult): CandidateGroup[] {
   return [
     {
@@ -66,11 +61,6 @@ function buildCandidateGroups(analysis: AnalysisResult): CandidateGroup[] {
   ];
 }
 
-/**
- * AI文献解析結果（特徴的用語・再検索候補・引用文献）からユーザーが選んだ語を
- * `addResearchTerms` で案件の検索語一覧（source: "analysis"）に追加するパネル。
- * `analysis-section.tsx` の解析結果表示に埋め込まれ、解析結果があるときだけ表示される。
- */
 export function ResearchCandidatesPanel({
   caseId,
   analysis,
@@ -241,11 +231,7 @@ interface CitedReferencesSectionProps {
   publicationNumbers: string[];
 }
 
-/**
- * AI解析結果の「引用文献」（公開特許番号の文字列）を表示するセクション。
- * 公開番号はタイトル・要約への正規表現検索語としては機能しないため、検索語追加チェックボックスではなく
- * `/api/patents/lookup` 経由でその特許を直接開くボタンとして表示する。
- */
+/** 公開番号は題名と要約の検索には使えないため、検索語にはせず、特許を直接開くボタンにする。 */
 function CitedReferencesSection({ caseId, publicationNumbers }: CitedReferencesSectionProps) {
   const groupLabelId = "research-candidates-group-cited-references";
   return (
@@ -285,10 +271,6 @@ function isPatentLookupSuccessBody(value: unknown): value is PatentLookupSuccess
 
 const CITED_REFERENCE_LOOKUP_ERROR_MESSAGE = "特許情報を取得できませんでした";
 
-/**
- * 引用文献1件分。押下時に `/api/patents/lookup` で公開番号から特許を取得し、
- * 成功したらその特許の詳細ページへ遷移する。失敗時はボタン直下にエラーを表示する。
- */
 function CitedReferenceButton({ caseId, publicationNumber }: CitedReferenceButtonProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
