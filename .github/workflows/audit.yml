@@ -1,0 +1,27 @@
+# main の依存を定期的に監査する。
+# CI の Audit は PR と push のときしか動かず、変更と関係のない PR で初めて新しい勧告に気づくため。
+name: Audit
+
+on:
+  schedule:
+    - cron: "0 0 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          for f in package.json package-lock.json; do
+            gh api -H "Accept: application/vnd.github.raw+json" \
+              "repos/${REPO}/contents/${f}?ref=${SHA}" > "${f}"
+          done
+          npm audit --package-lock-only --audit-level=high
