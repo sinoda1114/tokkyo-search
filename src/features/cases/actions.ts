@@ -5,8 +5,12 @@ import { nanoid } from "nanoid";
 import { eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { cases, llmLogs } from "@/db/schema";
+import type { ActionResult } from "@/lib/action-result";
 
 const MEMO_MAX_LENGTH = 5000;
+const INVALID_INPUT_MESSAGE = "入力内容が正しくありません。";
+const CASE_NOT_FOUND_MESSAGE = "案件が見つかりません。すでに削除された可能性があります。";
+const CREATE_ERROR_MESSAGE = "案件を作成できませんでした。時間をおいてもう一度お試しください。";
 
 const createCaseSchema = z.object({
   name: z.string().trim().min(1, "案件名を入力してください").max(200, "案件名は200文字以内で入力してください"),
@@ -27,6 +31,8 @@ export interface CreateCaseFormState {
     technicalField?: string[];
     memo?: string[];
   };
+  /** 入力内容以外の理由（DB の障害など）で作成できなかったときの説明。 */
+  formError?: string;
   values?: {
     name: string;
     referenceNumber: string;
@@ -64,37 +70,45 @@ export async function createCase(
     };
   }
 
-  const { db } = await import("@/db/client");
   const id = nanoid();
-  await db.insert(cases).values({
-    id,
-    name: parsed.data.name,
-    referenceNumber: parsed.data.referenceNumber || null,
-    technicalField: parsed.data.technicalField || null,
-    memo: parsed.data.memo || null,
-  });
+  try {
+    const { db } = await import("@/db/client");
+    await db.insert(cases).values({
+      id,
+      name: parsed.data.name,
+      referenceNumber: parsed.data.referenceNumber || null,
+      technicalField: parsed.data.technicalField || null,
+      memo: parsed.data.memo || null,
+    });
+  } catch (error: unknown) {
+    console.error("案件の作成に失敗しました", error);
+    return { formError: CREATE_ERROR_MESSAGE, values: raw };
+  }
 
   redirect(`/cases/${id}`);
-}
-
-export interface UpdateCaseMemoResult {
-  memo: string | null;
 }
 
 /**
  * 案件メモをインライン編集で更新する。フォーム送信ではなくClient Componentから
  * 直接呼び出す想定（FormDataを介さずcaseIdとmemoを受け取る）。
  */
-export async function updateCaseMemo(caseId: string, memo: string): Promise<UpdateCaseMemoResult> {
-  const trimmed = updateMemoSchema.parse(memo);
+export async function updateCaseMemo(
+  caseId: string,
+  memo: string,
+): Promise<ActionResult<{ memo: string | null }>> {
+  const parsed = updateMemoSchema.safeParse(memo);
+  if (!parsed.success) {
+    return { ok: false, message: parsed.error.issues[0]?.message ?? INVALID_INPUT_MESSAGE };
+  }
+
   const { db } = await import("@/db/client");
   const [updated] = await db
     .update(cases)
-    .set({ memo: trimmed || null, updatedAt: new Date() })
+    .set({ memo: parsed.data || null, updatedAt: new Date() })
     .where(eq(cases.id, caseId))
     .returning({ memo: cases.memo });
 
-  return { memo: updated?.memo ?? null };
+  return updated ? { ok: true, memo: updated.memo } : { ok: false, message: CASE_NOT_FOUND_MESSAGE };
 }
 
 export interface UpdateCaseInput {
@@ -109,23 +123,29 @@ export interface UpdateCaseInput {
  * `createCaseSchema` からmemoを除いたもの）。フォーム送信ではなくClient Componentから
  * 直接呼び出す想定（`updateCaseMemo` と同じパターン）。
  */
-export async function updateCase(caseId: string, input: UpdateCaseInput): Promise<void> {
-  const parsed = updateCaseSchema.parse({
+export async function updateCase(caseId: string, input: UpdateCaseInput): Promise<ActionResult> {
+  const parsed = updateCaseSchema.safeParse({
     name: input.name,
     referenceNumber: input.referenceNumber ?? "",
     technicalField: input.technicalField ?? "",
   });
+  if (!parsed.success) {
+    return { ok: false, message: parsed.error.issues[0]?.message ?? INVALID_INPUT_MESSAGE };
+  }
 
   const { db } = await import("@/db/client");
-  await db
+  const updated = await db
     .update(cases)
     .set({
-      name: parsed.name,
-      referenceNumber: parsed.referenceNumber || null,
-      technicalField: parsed.technicalField || null,
+      name: parsed.data.name,
+      referenceNumber: parsed.data.referenceNumber || null,
+      technicalField: parsed.data.technicalField || null,
       updatedAt: new Date(),
     })
-    .where(eq(cases.id, caseId));
+    .where(eq(cases.id, caseId))
+    .returning({ id: cases.id });
+
+  return updated.length > 0 ? { ok: true } : { ok: false, message: CASE_NOT_FOUND_MESSAGE };
 }
 
 /**

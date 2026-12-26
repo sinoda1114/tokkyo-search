@@ -112,13 +112,29 @@ describe("createCase", () => {
   });
 });
 
+describe("createCase の保存の失敗", () => {
+  it("DBに保存できないとき、入力内容を残して理由を返す", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(db, "insert").mockImplementationOnce(() => {
+      throw new Error("DB障害");
+    });
+
+    const result = await createCase({}, buildFormData({ name: "消えては困る案件", memo: "メモ" }));
+
+    expect(result.formError).toBe(
+      "案件を作成できませんでした。時間をおいてもう一度お試しください。",
+    );
+    expect(result.values).toMatchObject({ name: "消えては困る案件", memo: "メモ" });
+  });
+});
+
 describe("updateCaseMemo", () => {
   it("メモを更新する", async () => {
     await db.insert(cases).values({ id: "case-memo", name: "メモ更新対象" });
 
     const result = await updateCaseMemo("case-memo", "更新後のメモ");
 
-    expect(result.memo).toBe("更新後のメモ");
+    expect(result).toEqual({ ok: true, memo: "更新後のメモ" });
     const rows = await db.select().from(cases);
     const updated = rows.find((row) => row.id === "case-memo");
     expect(updated?.memo).toBe("更新後のメモ");
@@ -129,13 +145,25 @@ describe("updateCaseMemo", () => {
 
     const result = await updateCaseMemo("case-memo-2", "   ");
 
-    expect(result.memo).toBeNull();
+    expect(result).toEqual({ ok: true, memo: null });
   });
 
-  it("5001文字のメモは例外を投げる", async () => {
+  it("5001文字のメモは保存せず、理由を返す", async () => {
     await db.insert(cases).values({ id: "case-memo-3", name: "メモ上限対象" });
 
-    await expect(updateCaseMemo("case-memo-3", "あ".repeat(5001))).rejects.toThrow();
+    expect(await updateCaseMemo("case-memo-3", "あ".repeat(5001))).toEqual({
+      ok: false,
+      message: "メモは5000文字以内で入力してください",
+    });
+    const rows = await db.select().from(cases);
+    expect(rows[0].memo).toBeNull();
+  });
+
+  it("削除済みの案件では、保存できなかったことを返す", async () => {
+    expect(await updateCaseMemo("case-deleted", "消えては困るメモ")).toEqual({
+      ok: false,
+      message: "案件が見つかりません。すでに削除された可能性があります。",
+    });
   });
 });
 
@@ -162,21 +190,31 @@ describe("updateCase", () => {
     });
   });
 
-  it("案件名が空文字のとき例外を投げ、DBを更新しない", async () => {
+  it("案件名が空文字のとき理由を返し、DBを更新しない", async () => {
     await db.insert(cases).values({ id: "case-edit-2", name: "元の名前" });
 
-    await expect(
-      updateCase("case-edit-2", { name: "", referenceNumber: "", technicalField: "" }),
-    ).rejects.toThrow();
+    expect(
+      await updateCase("case-edit-2", { name: "", referenceNumber: "", technicalField: "" }),
+    ).toEqual({ ok: false, message: "案件名を入力してください" });
 
     const rows = await db.select().from(cases).where(eq(cases.id, "case-edit-2"));
     expect(rows[0].name).toBe("元の名前");
   });
 
-  it("案件名が201文字のとき例外を投げる", async () => {
+  it("案件名が201文字のとき理由を返す", async () => {
     await db.insert(cases).values({ id: "case-edit-3", name: "元の名前" });
 
-    await expect(updateCase("case-edit-3", { name: "あ".repeat(201) })).rejects.toThrow();
+    expect(await updateCase("case-edit-3", { name: "あ".repeat(201) })).toEqual({
+      ok: false,
+      message: "案件名は200文字以内で入力してください",
+    });
+  });
+
+  it("削除済みの案件では、保存できなかったことを返す", async () => {
+    expect(await updateCase("case-deleted", { name: "新しい名前" })).toEqual({
+      ok: false,
+      message: "案件が見つかりません。すでに削除された可能性があります。",
+    });
   });
 
   it("管理番号・技術分野を空文字にするとnullとして保存する", async () => {

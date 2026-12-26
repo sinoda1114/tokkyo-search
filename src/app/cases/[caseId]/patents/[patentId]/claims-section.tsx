@@ -23,15 +23,21 @@ export function ClaimsSection({ patentId, initialClaimsText }: ClaimsSectionProp
   const router = useRouter();
   const [claimsText, setClaimsText] = useState(initialClaimsText);
   const [hasFetched, setHasFetched] = useState(false);
+  const [hasError, setHasError] = useState(false);
   const [isPending, startTransition] = useTransition();
 
   function handleFetchClaims() {
+    setHasError(false);
     startTransition(async () => {
-      const result = await loadClaims(patentId);
-      setClaimsText(result.claimsText);
-      setHasFetched(true);
-      if (result.claimsText) {
-        router.refresh();
+      try {
+        const result = await loadClaims(patentId);
+        setClaimsText(result.claimsText);
+        setHasFetched(true);
+        if (result.claimsText) {
+          router.refresh();
+        }
+      } catch {
+        setHasError(true);
       }
     });
   }
@@ -58,9 +64,20 @@ export function ClaimsSection({ patentId, initialClaimsText }: ClaimsSectionProp
           </Alert.Content>
         </Alert>
       ) : (
-        <Button type="button" variant="secondary" size="sm" onPress={handleFetchClaims}>
-          請求項を取得
-        </Button>
+        <>
+          {hasError ? (
+            <Alert status="danger">
+              <Alert.Content>
+                <Alert.Description>
+                  請求項の取得に失敗しました。時間をおいてもう一度お試しください。
+                </Alert.Description>
+              </Alert.Content>
+            </Alert>
+          ) : null}
+          <Button type="button" variant="secondary" size="sm" onPress={handleFetchClaims}>
+            請求項を取得
+          </Button>
+        </>
       )}
     </section>
   );

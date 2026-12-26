@@ -1,4 +1,4 @@
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 import { searchTerms, searchTermTypeValues, type SearchTermType } from "@/db/schema";
 
 export type SearchTermRow = typeof searchTerms.$inferSelect;
@@ -28,4 +28,19 @@ export async function getSearchTermsByCase(caseId: string): Promise<SearchTermsB
     grouped[row.termType].push(row);
   }
   return grouped;
+}
+
+export interface TermGroupRoot {
+  id: string;
+  text: string;
+}
+
+/** 検索語グループの先頭の語（親を持たない語）を登録順に取得する。語の追加先の選択肢に使う。 */
+export async function getTermGroupRoots(caseId: string): Promise<TermGroupRoot[]> {
+  const { db } = await import("@/db/client");
+  return db
+    .select({ id: searchTerms.id, text: searchTerms.text })
+    .from(searchTerms)
+    .where(and(eq(searchTerms.caseId, caseId), isNull(searchTerms.parentTermId)))
+    .orderBy(asc(searchTerms.createdAt));
 }

@@ -1,20 +1,15 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
-import { z } from "zod";
+import { useState, useTransition } from "react";
 import { Alert, Button, Heading, Paragraph, TextArea, TextField } from "@heroui/react";
 import { updateCaseMemo } from "@/features/cases/actions";
+import { useUnsavedChangesWarning } from "@/lib/use-unsaved-changes-warning";
+
+const SAVE_ERROR_MESSAGE = "メモの保存に失敗しました。もう一度お試しください。";
 
 interface CaseMemoEditorProps {
   caseId: string;
   initialMemo: string | null;
-}
-
-function extractErrorMessage(error: unknown): string {
-  if (error instanceof z.ZodError) {
-    return error.issues[0]?.message ?? "メモの保存に失敗しました。";
-  }
-  return error instanceof Error ? error.message : "メモの保存に失敗しました。";
 }
 
 export function CaseMemoEditor({ caseId, initialMemo }: CaseMemoEditorProps) {
@@ -24,28 +19,22 @@ export function CaseMemoEditor({ caseId, initialMemo }: CaseMemoEditorProps) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  useEffect(() => {
-    if (!isEditing || draft === memo) {
-      return;
-    }
-    function handleBeforeUnload(event: BeforeUnloadEvent) {
-      event.preventDefault();
-      event.returnValue = "";
-    }
-    window.addEventListener("beforeunload", handleBeforeUnload);
-    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [isEditing, draft, memo]);
+  useUnsavedChangesWarning(isEditing && draft !== memo);
 
   function handleSave() {
     setErrorMessage(null);
     startTransition(async () => {
       try {
         const result = await updateCaseMemo(caseId, draft);
+        if (!result.ok) {
+          setErrorMessage(result.message);
+          return;
+        }
         setMemo(result.memo ?? "");
         setDraft(result.memo ?? "");
         setIsEditing(false);
-      } catch (error: unknown) {
-        setErrorMessage(extractErrorMessage(error));
+      } catch {
+        setErrorMessage(SAVE_ERROR_MESSAGE);
       }
     });
   }

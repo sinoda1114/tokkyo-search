@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Alert, Button, Chip, Heading, Paragraph, Spinner } from "@heroui/react";
 import type { AnalysisResult } from "@/lib/gemini/schemas";
+import type { TermGroupRoot } from "@/features/search-terms/queries";
 import { ResearchCandidatesPanel } from "./research-candidates-panel";
 
 type AnalysisState =
@@ -16,6 +17,7 @@ interface AnalysisSectionProps {
   initialAnalysis: AnalysisState;
   /** 請求項全文（`patents.claimsText`）が取得済みかどうか。解析の案内文言の出し分けに使う。 */
   hasClaimsText: boolean;
+  termGroups: TermGroupRoot[];
 }
 
 interface AnalysisApiErrorBody {
@@ -63,7 +65,13 @@ const CLAIMS_AVAILABLE_REMINDER =
  * このセッション内で追跡するためのローカル状態（DBには保存しない。`patent_analyses` の
  * スキーマは変更しない方針のため、再解析を促す案内はクライアント側の推定に留める）。
  */
-export function AnalysisSection({ caseId, patentId, initialAnalysis, hasClaimsText }: AnalysisSectionProps) {
+export function AnalysisSection({
+  caseId,
+  patentId,
+  initialAnalysis,
+  hasClaimsText,
+  termGroups,
+}: AnalysisSectionProps) {
   const [analysis, setAnalysis] = useState<AnalysisState>(initialAnalysis);
   const [isLoading, setIsLoading] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
@@ -116,6 +124,7 @@ export function AnalysisSection({ caseId, patentId, initialAnalysis, hasClaimsTe
       ) : (
         <AnalysisBody
           caseId={caseId}
+          termGroups={termGroups}
           analysis={analysis}
           fetchError={fetchError}
           hasClaimsText={hasClaimsText}
@@ -130,6 +139,7 @@ export function AnalysisSection({ caseId, patentId, initialAnalysis, hasClaimsTe
 
 interface AnalysisBodyProps {
   caseId: string;
+  termGroups: TermGroupRoot[];
   analysis: AnalysisState;
   fetchError: string | null;
   hasClaimsText: boolean;
@@ -140,6 +150,7 @@ interface AnalysisBodyProps {
 
 function AnalysisBody({
   caseId,
+  termGroups,
   analysis,
   fetchError,
   hasClaimsText,
@@ -175,6 +186,7 @@ function AnalysisBody({
   return (
     <AnalysisResultView
       caseId={caseId}
+      termGroups={termGroups}
       result={analysis.result}
       fetchError={fetchError}
       showClaimsReminder={showClaimsReminder}
@@ -205,6 +217,7 @@ function ErrorAlert({ message }: { message: string }) {
 
 interface AnalysisResultViewProps {
   caseId: string;
+  termGroups: TermGroupRoot[];
   result: AnalysisResult;
   fetchError: string | null;
   showClaimsReminder: boolean;
@@ -213,6 +226,7 @@ interface AnalysisResultViewProps {
 
 function AnalysisResultView({
   caseId,
+  termGroups,
   result,
   fetchError,
   showClaimsReminder,
@@ -245,7 +259,7 @@ function AnalysisResultView({
       />
       <TagListSection label="引用文献" items={result.citedReferences} />
 
-      <ResearchCandidatesPanel caseId={caseId} analysis={result} />
+      <ResearchCandidatesPanel caseId={caseId} analysis={result} termGroups={termGroups} />
 
       <Button type="button" variant="secondary" size="sm" onPress={onRerun}>
         {showClaimsReminder ? "請求項を含めて再解析" : "再実行"}

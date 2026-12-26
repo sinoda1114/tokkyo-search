@@ -2,9 +2,10 @@
 
 import { useState, useTransition } from "react";
 import { Alert, Button, Paragraph, TextArea, TextField } from "@heroui/react";
-import { ratePatent } from "@/features/patents/evaluation-actions";
+import { ratePatent, saveEvaluationComment } from "@/features/patents/evaluation-actions";
 import { CASE_PATENT_STATUS_LABELS } from "@/features/patents/evaluation-options";
 import type { CasePatentStatus } from "@/db/schema";
+import { useUnsavedChangesWarning } from "@/lib/use-unsaved-changes-warning";
 
 const SAVE_ERROR_MESSAGE = "評価の保存に失敗しました。もう一度お試しください。";
 const REASON_REQUIRED_MESSAGE = "対象外理由を入力してください。";
@@ -37,20 +38,31 @@ export function EvaluationControl({
   const [comment, setComment] = useState(initialComment ?? "");
   const [commentDraft, setCommentDraft] = useState(initialComment ?? "");
   const [isEnteringReason, setIsEnteringReason] = useState(false);
+  const [reason, setReason] = useState(initialExclusionReason ?? "");
   const [reasonDraft, setReasonDraft] = useState(initialExclusionReason ?? "");
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+
+  const isCommentUnchanged = commentDraft === comment;
+  useUnsavedChangesWarning(!isCommentUnchanged || (isEnteringReason && reasonDraft !== reason));
 
   function submit(nextStatus: CasePatentStatus, options?: { exclusionReason?: string }) {
     setError(null);
     startTransition(async () => {
       try {
-        await ratePatent({
+        const result = await ratePatent({
           caseId,
           patentId,
           status: nextStatus,
           exclusionReason: options?.exclusionReason,
         });
+        if (!result.ok) {
+          setError(result.message);
+          return;
+        }
+        if (options?.exclusionReason) {
+          setReason(options.exclusionReason);
+        }
         setStatus(nextStatus);
         setIsEnteringReason(false);
       } catch {
@@ -83,6 +95,7 @@ export function EvaluationControl({
 
   function handleCancelExclusion() {
     setError(null);
+    setReasonDraft(reason);
     setIsEnteringReason(false);
   }
 
@@ -90,13 +103,11 @@ export function EvaluationControl({
     setError(null);
     startTransition(async () => {
       try {
-        await ratePatent({
-          caseId,
-          patentId,
-          status,
-          comment: commentDraft,
-          exclusionReason: status === "excluded" ? reasonDraft.trim() || undefined : undefined,
-        });
+        const result = await saveEvaluationComment({ caseId, patentId, comment: commentDraft });
+        if (!result.ok) {
+          setError(result.message);
+          return;
+        }
         setComment(commentDraft);
       } catch {
         setError(SAVE_ERROR_MESSAGE);
@@ -105,7 +116,6 @@ export function EvaluationControl({
   }
 
   const isReasonError = isEnteringReason && error === REASON_REQUIRED_MESSAGE;
-  const isCommentUnchanged = commentDraft === comment;
 
   return (
     <div className="flex flex-col gap-2">

@@ -10,7 +10,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { clearTestDb } from "@/db/test-utils";
 import { cases, casePatents, patents } from "@/db/schema";
-import { ratePatent } from "@/features/patents/evaluation-actions";
+import { ratePatent, saveEvaluationComment } from "@/features/patents/evaluation-actions";
 
 async function seedCaseAndPatent(caseId: string, patentId: string): Promise<void> {
   await db.insert(cases).values({ id: caseId, name: "テスト案件" });
@@ -33,9 +33,9 @@ describe("ratePatent", () => {
   it("statusがexcludedでexclusionReason未入力のときバリデーションエラーになりDBに保存しない", async () => {
     await seedCaseAndPatent("case-1", "patent-1");
 
-    await expect(
-      ratePatent({ caseId: "case-1", patentId: "patent-1", status: "excluded" }),
-    ).rejects.toThrow();
+    expect(
+      await ratePatent({ caseId: "case-1", patentId: "patent-1", status: "excluded" }),
+    ).toEqual({ ok: false, message: "対象外にする場合は対象外理由を入力してください" });
 
     const rows = await db.select().from(casePatents);
     expect(rows).toHaveLength(0);
@@ -44,14 +44,14 @@ describe("ratePatent", () => {
   it("statusがexcludedでexclusionReasonが空白のみのときもバリデーションエラーになる", async () => {
     await seedCaseAndPatent("case-1b", "patent-1b");
 
-    await expect(
-      ratePatent({
+    expect(
+      await ratePatent({
         caseId: "case-1b",
         patentId: "patent-1b",
         status: "excluded",
         exclusionReason: "   ",
       }),
-    ).rejects.toThrow();
+    ).toEqual({ ok: false, message: "対象外にする場合は対象外理由を入力してください" });
 
     const rows = await db.select().from(casePatents);
     expect(rows).toHaveLength(0);
@@ -171,21 +171,79 @@ describe("ratePatent", () => {
   });
 
   it("caseIdが空文字のときバリデーションエラーになる", async () => {
-    await expect(
-      ratePatent({ caseId: "", patentId: "patent-7", status: "reference" }),
-    ).rejects.toThrow("caseIdは必須です");
+    expect(
+      await ratePatent({ caseId: "", patentId: "patent-7", status: "reference" }),
+    ).toEqual({ ok: false, message: "caseIdは必須です" });
   });
 
   it("commentが2001文字のときバリデーションエラーになる", async () => {
     await seedCaseAndPatent("case-8", "patent-8");
 
-    await expect(
-      ratePatent({
+    expect(
+      await ratePatent({
         caseId: "case-8",
         patentId: "patent-8",
         status: "reference",
         comment: "あ".repeat(2001),
       }),
-    ).rejects.toThrow("コメントは2000文字以内で入力してください");
+    ).toEqual({ ok: false, message: "コメントは2000文字以内で入力してください" });
+  });
+});
+
+describe("saveEvaluationComment", () => {
+  it("保存済みの評価と対象外理由を変えずに、コメントだけを保存する", async () => {
+    await seedCaseAndPatent("case-c1", "patent-c1");
+    await ratePatent({
+      caseId: "case-c1",
+      patentId: "patent-c1",
+      status: "excluded",
+      exclusionReason: "分野違い",
+    });
+
+    const result = await saveEvaluationComment({
+      caseId: "case-c1",
+      patentId: "patent-c1",
+      comment: "後から足したコメント",
+    });
+
+    expect(result).toEqual({ ok: true });
+    expect(await findEvaluation("case-c1", "patent-c1")).toMatchObject({
+      status: "excluded",
+      exclusionReason: "分野違い",
+      comment: "後から足したコメント",
+    });
+  });
+
+  it("未評価の特許では、未評価のままコメントを保存する", async () => {
+    await seedCaseAndPatent("case-c2", "patent-c2");
+
+    await saveEvaluationComment({ caseId: "case-c2", patentId: "patent-c2", comment: "気になる" });
+
+    expect(await findEvaluation("case-c2", "patent-c2")).toMatchObject({
+      status: "unrated",
+      comment: "気になる",
+    });
+  });
+
+  it("空文字を渡すとコメントを消す", async () => {
+    await seedCaseAndPatent("case-c3", "patent-c3");
+    await saveEvaluationComment({ caseId: "case-c3", patentId: "patent-c3", comment: "消す" });
+
+    await saveEvaluationComment({ caseId: "case-c3", patentId: "patent-c3", comment: "" });
+
+    expect((await findEvaluation("case-c3", "patent-c3"))?.comment).toBeNull();
+  });
+
+  it("2001文字のコメントは保存せず、理由を返す", async () => {
+    await seedCaseAndPatent("case-c4", "patent-c4");
+
+    expect(
+      await saveEvaluationComment({
+        caseId: "case-c4",
+        patentId: "patent-c4",
+        comment: "あ".repeat(2001),
+      }),
+    ).toEqual({ ok: false, message: "コメントは2000文字以内で入力してください" });
+    expect(await findEvaluation("case-c4", "patent-c4")).toBeUndefined();
   });
 });
