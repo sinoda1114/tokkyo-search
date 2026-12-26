@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCaseById } from "@/features/cases/queries";
-import { TERM_TEXT_MAX_LENGTH } from "@/features/search-terms/limits";
+import { EXPANSION_MAX_TERMS, TERM_TEXT_MAX_LENGTH } from "@/features/search-terms/limits";
 import { generateExpansion } from "@/lib/gemini/client";
 import { GeminiRequestError, GeminiValidationError } from "@/lib/gemini/errors";
 import { rejectCrossSite, rejectTooManyRequests } from "@/lib/api-guard";
@@ -11,9 +11,6 @@ export const dynamic = "force-dynamic";
 
 // Gemini呼び出しごとに課金が発生するため、同一IPからの連打を抑制する。
 const EXPANSIONS_RATE_LIMIT = { limit: 10, windowMs: 60_000 };
-
-/** 送る文字数に応じて課金されるため、1回に送る検索語の件数を抑える。 */
-const MAX_TERMS = 50;
 
 const requestBodySchema = z.object({
   terms: z
@@ -25,7 +22,7 @@ const requestBodySchema = z.object({
         .max(TERM_TEXT_MAX_LENGTH, `検索語は${TERM_TEXT_MAX_LENGTH}文字以内で指定してください`),
     )
     .min(1, "検索語を1件以上指定してください")
-    .max(MAX_TERMS, `一度に展開できる検索語は${MAX_TERMS}件までです`),
+    .max(EXPANSION_MAX_TERMS, `一度に展開できる検索語は${EXPANSION_MAX_TERMS}件までです`),
 });
 
 interface RouteContext {

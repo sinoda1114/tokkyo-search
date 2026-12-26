@@ -1,7 +1,7 @@
 import { createClient } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
 import { nanoid } from "nanoid";
-import { cases, patents, searchResults, searchRuns } from "../../src/db/schema";
+import { cases, patents, searchResults, searchRuns, searchTerms } from "../../src/db/schema";
 import { E2E_DB_FILE } from "./config";
 
 /**
@@ -37,4 +37,23 @@ export async function seedCaseAndPatent(): Promise<{
     client.close();
   }
   return { caseId, patentId, runId };
+}
+
+export async function seedOriginalTerms(caseId: string, texts: string[]): Promise<void> {
+  const client = createClient({ url: `file:${E2E_DB_FILE}` });
+  try {
+    await drizzle(client)
+      .insert(searchTerms)
+      .values(
+        texts.map((text) => ({
+          id: nanoid(),
+          caseId,
+          text,
+          termType: "original" as const,
+          source: "user" as const,
+        })),
+      );
+  } finally {
+    client.close();
+  }
 }

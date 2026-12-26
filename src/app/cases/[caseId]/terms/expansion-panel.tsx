@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Button, Checkbox, Heading, Label, Paragraph, Spinner } from "@heroui/react";
 import { saveSelectedExpansions, type SelectedExpansionTerm } from "@/features/search-terms/actions";
+import { EXPANSION_MAX_TERMS } from "@/features/search-terms/limits";
 import { describeSavedTerms } from "@/features/search-terms/save-result-message";
 import { TERM_TYPE_LABELS } from "@/features/search-terms/term-type-labels";
 import type { ExpansionTermType } from "@/lib/gemini/schemas";
@@ -44,13 +45,17 @@ function extractErrorMessage(json: unknown): string {
 
 export function ExpansionPanel({ caseId, originalTerms, technicalField }: ExpansionPanelProps) {
   const router = useRouter();
-  const [excludedTerms, setExcludedTerms] = useState<Set<string>>(new Set());
+  const [excludedTerms, setExcludedTerms] = useState<Set<string>>(
+    () => new Set(originalTerms.slice(EXPANSION_MAX_TERMS)),
+  );
   const [fetchState, setFetchState] = useState<FetchState>({ status: "idle" });
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [isSaving, startSaveTransition] = useTransition();
 
   const targetTerms = originalTerms.filter((term) => !excludedTerms.has(term));
+
+  const isOverLimit = targetTerms.length > EXPANSION_MAX_TERMS;
 
   function toggleTargetTerm(term: string, checked: boolean) {
     setExcludedTerms((prev) => {
@@ -148,6 +153,12 @@ export function ExpansionPanel({ caseId, originalTerms, technicalField }: Expans
           <Paragraph size="sm" color="muted">
             展開する検索語（AIへの問い合わせ対象を選べます。通常は全て選択のままで構いません）
           </Paragraph>
+          {originalTerms.length > EXPANSION_MAX_TERMS && (
+            <Paragraph size="sm" role="status">
+              {`一度に展開できるのは${EXPANSION_MAX_TERMS}件までです（${originalTerms.length}件中${targetTerms.length}件を選択中）。`}
+              {isOverLimit && "選択を減らしてください。"}
+            </Paragraph>
+          )}
           <div className="flex flex-wrap gap-3">
             {originalTerms.map((term) => (
               <Checkbox
@@ -172,7 +183,7 @@ export function ExpansionPanel({ caseId, originalTerms, technicalField }: Expans
           type="button"
           variant="primary"
           onPress={runExpansion}
-          isDisabled={fetchState.status === "loading" || originalTerms.length === 0}
+          isDisabled={fetchState.status === "loading" || originalTerms.length === 0 || isOverLimit}
         >
           {fetchState.status === "loading" ? "展開中…" : "AI展開を実行"}
         </Button>
