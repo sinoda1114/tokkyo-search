@@ -2,8 +2,15 @@ import { test, expect, type Page } from "@playwright/test";
 import { seedCaseAndPatent } from "./seed";
 
 async function saveComment(page: Page, comment: string): Promise<void> {
-  await page.getByLabel("評価コメント").fill(comment);
-  await page.getByRole("button", { name: "コメントを保存" }).click();
+  const input = page.getByLabel("評価コメント");
+  const saveButton = page.getByRole("button", { name: "コメントを保存" });
+  // ハイドレーション前の入力は一部しか反映されないことがあるため、反映されるまで入力し直す。
+  await expect(async () => {
+    await input.fill(comment);
+    await expect(input).toHaveValue(comment, { timeout: 500 });
+    await expect(saveButton).toBeEnabled({ timeout: 500 });
+  }).toPass();
+  await saveButton.click();
   await expect(page.getByText("変更がありません")).toBeVisible();
 }
 
