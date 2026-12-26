@@ -102,11 +102,6 @@ function normalizeTermGroups(termGroups: string[][]): string[][] {
     .filter((group) => group.length > 0);
 }
 
-/** LIKE述語に使うため、パーセント・アンダースコア・バックスラッシュをエスケープする。 */
-function escapeLikeLiteral(value: string): string {
-  return value.replace(/[\\%_]/g, "\\$&");
-}
-
 function buildTableRef(projectId: string, dataset: string): string {
   validateIdentifier(projectId, "projectId");
   validateIdentifier(dataset, "dataset");
@@ -164,10 +159,8 @@ export function buildSearchQuery(
   ];
 
   if (conditions.assignee && conditions.assignee.trim() !== "") {
-    params.assigneePattern = `%${escapeLikeLiteral(conditions.assignee.trim())}%`;
-    whereClauses.push(
-      "EXISTS (SELECT 1 FROM UNNEST(assignees) AS a WHERE a LIKE @assigneePattern ESCAPE '\\\\')",
-    );
+    params.assignee = conditions.assignee.trim();
+    whereClauses.push("EXISTS (SELECT 1 FROM UNNEST(assignees) AS a WHERE STRPOS(a, @assignee) > 0)");
   }
 
   if (conditions.ipcPrefix && conditions.ipcPrefix.trim() !== "") {
