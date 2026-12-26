@@ -167,7 +167,7 @@ describe("runSearch", () => {
     expect(calledQuery.params.dateFrom).toBe("2010-01-01");
     expect(calledQuery.params.dateTo).toBe("2020-01-01");
     expect(calledQuery.params.searchClaims).toBe(true);
-    expect(calledQuery.params.assigneePattern).toBe("%テスト工業%");
+    expect(calledQuery.params.assignee).toBe("テスト工業");
     expect(calledQuery.params.ipcPrefix).toBe("H01L");
   });
 

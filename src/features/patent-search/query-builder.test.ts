@@ -242,19 +242,22 @@ describe("buildSearchQuery", () => {
   });
 
   describe("optional filters", () => {
-    it("adds an assignee filter param when assignee is provided", () => {
+    it("matches assignees by literal substring without LIKE ... ESCAPE, which BigQuery rejects", () => {
       const result = buildSearchQuery("proj", "patents_jp", {
         ...baseConditions,
-        assignee: "テスト工業",
+        assignee: " A_B%工業\\ ",
       });
-      expect(result.sql).toContain("@assigneePattern");
-      expect(result.params.assigneePattern).toBe("%テスト工業%");
+      expect(result.sql).toContain(
+        "EXISTS (SELECT 1 FROM UNNEST(assignees) AS a WHERE STRPOS(a, @assignee) > 0)",
+      );
+      expect(result.sql).not.toMatch(/\bESCAPE\b/i);
+      expect(result.params.assignee).toBe("A_B%工業\\");
     });
 
     it("omits the assignee filter when assignee is not provided", () => {
       const result = buildSearchQuery("proj", "patents_jp", baseConditions);
-      expect(result.sql).not.toContain("@assigneePattern");
-      expect(result.params.assigneePattern).toBeUndefined();
+      expect(result.sql).not.toContain("@assignee");
+      expect(result.params.assignee).toBeUndefined();
     });
 
     it("adds an IPC prefix filter param when ipcPrefix is provided", () => {
