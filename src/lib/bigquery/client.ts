@@ -1,4 +1,4 @@
-import { BigQuery, type Job } from "@google-cloud/bigquery";
+import { BigQuery } from "@google-cloud/bigquery";
 import { env } from "@/lib/env";
 import type { BuiltQuery } from "@/features/patent-search/query-builder";
 import { withTimeout } from "@/lib/with-timeout";
@@ -123,32 +123,35 @@ export async function runSearchQuery<T = Record<string, unknown>>(
     };
   }
 
-  return withTimeout(executeQuery<T>(query), QUERY_TIMEOUT_MS, () => new BigQueryTimeoutError());
-}
+  const deadline = Date.now() + QUERY_TIMEOUT_MS;
+  // 段階ごとに打ち切る。全体を1つにまとめると、時間切れの後に課金対象のジョブが始まりうる。
+  const withinDeadline = <R>(work: Promise<R>) =>
+    withTimeout(work, deadline - Date.now(), () => new BigQueryTimeoutError());
 
-async function executeQuery<T>(query: BuiltQuery): Promise<QueryExecutionResult<T>> {
-  const estimatedBytes = await estimateQueryBytes(query);
+  const estimatedBytes = await withinDeadline(estimateQueryBytes(query));
   assertWithinBudget(estimatedBytes, env.BQ_MAX_BYTES_BILLED);
 
-  const client = getBigQueryClient();
-  const [job] = await client.createQueryJob({
-    query: query.sql,
-    params: query.params,
-    maximumBytesBilled: String(env.BQ_MAX_BYTES_BILLED),
-    jobTimeoutMs: QUERY_TIMEOUT_MS,
-  });
-  const [rows] = await job.getQueryResults();
+  const [job] = await withinDeadline(
+    getBigQueryClient().createQueryJob({
+      query: query.sql,
+      params: query.params,
+      maximumBytesBilled: String(env.BQ_MAX_BYTES_BILLED),
+      jobTimeoutMs: Math.max(1, deadline - Date.now()),
+    }),
+  );
+  const [rows] = await withinDeadline(job.getQueryResults());
+  const billedBytes = await readBilledBytes(withinDeadline(job.getMetadata()));
 
-  return { rows: rows as T[], totalBytesProcessed: (await readBilledBytes(job)) ?? estimatedBytes };
+  return { rows: rows as T[], totalBytesProcessed: billedBytes ?? estimatedBytes };
 }
 
 /**
  * 実際のスキャン量を読む。`createQueryJob` が返す情報は実行開始時点のもので、スキャン量を含まない。
- * 読めなくても、課金済みの検索結果を捨てないよう undefined を返す。
+ * 読めなくても、また時間切れでも、課金済みの検索結果を捨てないよう undefined を返す。
  */
-async function readBilledBytes(job: Job): Promise<number | undefined> {
+async function readBilledBytes(response: Promise<unknown>): Promise<number | undefined> {
   try {
-    const [metadata] = (await job.getMetadata()) as [QueryJobMetadata, unknown];
+    const [metadata] = (await response) as [QueryJobMetadata];
     const query = metadata.statistics?.query;
     const bytes = query?.totalBytesBilled ?? query?.totalBytesProcessed;
     return bytes === undefined ? undefined : Number(bytes);

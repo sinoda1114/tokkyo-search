@@ -79,4 +79,40 @@ describe("runSearchQuery", () => {
       vi.useRealTimers();
     }
   });
+
+  it("時間切れの後に見積もりが返っても、課金対象の検索を始めない", async () => {
+    vi.useFakeTimers();
+    try {
+      createQueryJobMock.mockReturnValueOnce(
+        new Promise((resolve) => setTimeout(() => resolve(estimateJob("1000")), 61_000)),
+      );
+
+      const result = expect(runSearchQuery(query)).rejects.toThrow(BigQueryTimeoutError);
+      await vi.advanceTimersByTimeAsync(62_000);
+      await result;
+      expect(createQueryJobMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("スキャン量の取得だけが時間切れのとき、結果を捨てずに返す", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.useFakeTimers();
+    try {
+      createQueryJobMock.mockResolvedValueOnce(estimateJob("1000")).mockResolvedValueOnce([
+        {
+          getQueryResults: () =>
+            new Promise((resolve) => setTimeout(() => resolve([[{ id: 1 }]]), 59_000)),
+          getMetadata: () => new Promise(() => {}),
+        },
+      ]);
+
+      const result = runSearchQuery(query);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await result).toEqual({ rows: [{ id: 1 }], totalBytesProcessed: 1000 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
