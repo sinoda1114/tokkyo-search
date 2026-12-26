@@ -1,5 +1,5 @@
 import { nanoid } from "nanoid";
-import { sql } from "drizzle-orm";
+import { ne, sql } from "drizzle-orm";
 import { patentAnalyses } from "@/db/schema";
 import { env } from "@/lib/env";
 import { getPatentById } from "@/features/patents/queries";
@@ -29,7 +29,10 @@ function getErrorMessage(error: unknown): string {
   return UNKNOWN_ERROR_MESSAGE;
 }
 
-/** `patentAnalyses` へupsertする（`patentId` UNIQUE制約を使い、同一特許の解析結果は常に1件に保つ）。 */
+/**
+ * `patentAnalyses` へupsertする（`patentId` UNIQUE制約を使い、同一特許の解析結果は常に1件に保つ）。
+ * 解析結果は全案件で共有されるため、失敗で保存済みの成功結果を上書きしない。
+ */
 async function upsertAnalysis(
   patentId: string,
   values: { status: "success" | "error"; result: AnalysisResult | null; errorMessage: string | null },
@@ -55,6 +58,7 @@ async function upsertAnalysis(
         status: sql`excluded.status`,
         errorMessage: sql`excluded.error_message`,
       },
+      setWhere: values.status === "error" ? ne(patentAnalyses.status, "success") : undefined,
     });
 }
 

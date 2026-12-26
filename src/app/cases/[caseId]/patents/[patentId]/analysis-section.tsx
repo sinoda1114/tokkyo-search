@@ -86,6 +86,10 @@ export function AnalysisSection({ caseId, patentId, initialAnalysis, hasClaimsTe
       }
       const json: unknown = await response.json();
       if (isErrorBody(json)) {
+        if (analysis?.status === "success") {
+          setFetchError(json.errorMessage);
+          return;
+        }
         setAnalysis({ status: "error", errorMessage: json.errorMessage });
       } else {
         setAnalysis({ status: "success", result: json as AnalysisResult });
