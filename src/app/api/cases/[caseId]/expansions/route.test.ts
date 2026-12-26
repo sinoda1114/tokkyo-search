@@ -121,4 +121,29 @@ describe("POST /api/cases/[caseId]/expansions", () => {
     expect(response.status).toBe(429);
     expect(generateExpansionMock).toHaveBeenCalledTimes(10);
   });
+
+  it.each([
+    ["51件の検索語", Array.from({ length: 51 }, (_, i) => `語${i}`), "50件まで"],
+    ["101文字の検索語", ["あ".repeat(101)], "100文字以内"],
+  ])("%sは、Geminiへ送らずに400を返す", async (_label, terms, reason) => {
+    getCaseByIdMock.mockResolvedValue({ id: "case-1", technicalField: null });
+
+    const response = await POST(buildRequest({ terms }), buildContext("case-1"));
+
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toContain(reason);
+    expect(generateExpansionMock).not.toHaveBeenCalled();
+  });
+
+  it("入力エラーは回数に数えない", async () => {
+    getCaseByIdMock.mockResolvedValue({ id: "case-1", technicalField: null });
+    generateExpansionMock.mockResolvedValue({ terms: [] });
+    for (let i = 0; i < 10; i += 1) {
+      await POST(buildRequest({ terms: [] }), buildContext("case-1"));
+    }
+
+    const response = await POST(buildRequest({ terms: ["半導体"] }), buildContext("case-1"));
+
+    expect(response.status).toBe(200);
+  });
 });

@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCaseById } from "@/features/cases/queries";
+import { EXPANSION_MAX_TERMS, TERM_TEXT_MAX_LENGTH } from "@/features/search-terms/limits";
 import { generateExpansion } from "@/lib/gemini/client";
 import { GeminiRequestError, GeminiValidationError } from "@/lib/gemini/errors";
-import { RateLimitExceededError, checkRateLimit } from "@/lib/rate-limit";
-import { getRequestIp } from "@/lib/request-ip";
+import { rejectCrossSite, rejectTooManyRequests } from "@/lib/api-guard";
 
 // Gemini呼び出しを伴うため常に動的に実行する（ビルド時の静的評価・キャッシュ対象にしない）。
 export const dynamic = "force-dynamic";
@@ -13,7 +13,16 @@ export const dynamic = "force-dynamic";
 const EXPANSIONS_RATE_LIMIT = { limit: 10, windowMs: 60_000 };
 
 const requestBodySchema = z.object({
-  terms: z.array(z.string().trim().min(1)).min(1, "検索語を1件以上指定してください"),
+  terms: z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1)
+        .max(TERM_TEXT_MAX_LENGTH, `検索語は${TERM_TEXT_MAX_LENGTH}文字以内で指定してください`),
+    )
+    .min(1, "検索語を1件以上指定してください")
+    .max(EXPANSION_MAX_TERMS, `一度に展開できる検索語は${EXPANSION_MAX_TERMS}件までです`),
 });
 
 interface RouteContext {
@@ -25,13 +34,9 @@ interface RouteContext {
  * 実際のDB保存は行わない（UIがユーザーの選択を受けて `saveSelectedExpansions` を呼ぶ2段階UI）。
  */
 export async function POST(request: Request, { params }: RouteContext): Promise<Response> {
-  try {
-    checkRateLimit(getRequestIp(request), EXPANSIONS_RATE_LIMIT);
-  } catch (error: unknown) {
-    if (error instanceof RateLimitExceededError) {
-      return NextResponse.json({ error: error.message }, { status: 429 });
-    }
-    throw error;
+  const crossSite = rejectCrossSite(request);
+  if (crossSite) {
+    return crossSite;
   }
 
   const { caseId } = await params;
@@ -54,6 +59,11 @@ export async function POST(request: Request, { params }: RouteContext): Promise<
       { error: parsed.error.issues[0]?.message ?? "検索語を1件以上指定してください" },
       { status: 400 },
     );
+  }
+
+  const tooMany = rejectTooManyRequests(request, "expansions", EXPANSIONS_RATE_LIMIT);
+  if (tooMany) {
+    return tooMany;
   }
 
   try {

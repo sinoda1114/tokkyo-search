@@ -22,6 +22,7 @@ npm run dev
 | `BQ_DATASET` / `BQ_MAX_BYTES_BILLED` | `patents_jp` / `53687091200`（50GiB、デフォルトのまま推奨） |
 | `GEMINI_API_KEY` / `GEMINI_MODEL` | Google AI Studio |
 | `JPO_API_USERNAME` / `JPO_API_PASSWORD` | 特許庁「特許情報取得API」利用申請（任意・数営業日）。未設定でも他機能は動作する |
+| `BASIC_AUTH_USER` / `BASIC_AUTH_PASSWORD` | 任意の値。サイト全体にBasic認証をかける。公開環境では必ず両方を設定する（どちらも未設定だと誰でも開ける。片方だけだと全画面が503になる） |
 
 ### BigQuery JP派生テーブルの作成（初回のみ）
 

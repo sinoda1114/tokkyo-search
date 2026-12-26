@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { lookupPatentByPublicationNumber } from "@/features/patents/patent-lookup-service";
-import { RateLimitExceededError, checkRateLimit } from "@/lib/rate-limit";
-import { getRequestIp } from "@/lib/request-ip";
+import { rejectCrossSite, rejectTooManyRequests } from "@/lib/api-guard";
 
 // BigQuery呼び出しを伴いうるため常に動的に実行する（ビルド時の静的評価・キャッシュ対象にしない）。
 export const dynamic = "force-dynamic";
@@ -24,19 +23,20 @@ const LOOKUP_ERROR_MESSAGE = "特許情報を取得できませんでした";
  * （patentsテーブル優先確認 → 無ければBigQueryへ単一publicationNumberでの軽量クエリ）。
  */
 export async function GET(request: Request): Promise<Response> {
-  try {
-    checkRateLimit(getRequestIp(request), LOOKUP_RATE_LIMIT);
-  } catch (error: unknown) {
-    if (error instanceof RateLimitExceededError) {
-      return NextResponse.json({ error: error.message }, { status: 429 });
-    }
-    throw error;
+  const crossSite = rejectCrossSite(request);
+  if (crossSite) {
+    return crossSite;
   }
 
   const url = new URL(request.url);
   const publicationNumber = url.searchParams.get("publicationNumber")?.trim();
   if (!publicationNumber) {
     return NextResponse.json({ error: MISSING_PARAM_MESSAGE }, { status: 400 });
+  }
+
+  const tooMany = rejectTooManyRequests(request, "lookup", LOOKUP_RATE_LIMIT);
+  if (tooMany) {
+    return tooMany;
   }
 
   try {

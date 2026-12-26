@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { getPatentById } from "@/features/patents/queries";
 import { getOrRunAnalysis } from "@/features/analysis/analysis-service";
-import { RateLimitExceededError, checkRateLimit } from "@/lib/rate-limit";
-import { getRequestIp } from "@/lib/request-ip";
+import { rejectCrossSite, rejectTooManyRequests } from "@/lib/api-guard";
 
 // Gemini呼び出しを伴うため常に動的に実行する（ビルド時の静的評価・キャッシュ対象にしない）。
 export const dynamic = "force-dynamic";
@@ -61,13 +60,9 @@ function resolveCaseId(request: Request): string | undefined {
  * 実際の再利用・保存の判断は `getOrRunAnalysis` に委譲する。
  */
 export async function POST(request: Request, { params }: RouteContext): Promise<Response> {
-  try {
-    checkRateLimit(getRequestIp(request), ANALYSIS_RATE_LIMIT);
-  } catch (error: unknown) {
-    if (error instanceof RateLimitExceededError) {
-      return NextResponse.json({ error: error.message }, { status: 429 });
-    }
-    throw error;
+  const crossSite = rejectCrossSite(request);
+  if (crossSite) {
+    return crossSite;
   }
 
   const { patentId } = await params;
@@ -75,6 +70,11 @@ export async function POST(request: Request, { params }: RouteContext): Promise<
   const patent = await getPatentById(patentId);
   if (!patent) {
     return NextResponse.json({ error: "特許が見つかりません" }, { status: 404 });
+  }
+
+  const tooMany = rejectTooManyRequests(request, "analysis", ANALYSIS_RATE_LIMIT);
+  if (tooMany) {
+    return tooMany;
   }
 
   const force = await resolveForce(request);
