@@ -49,7 +49,6 @@ export function EvaluationControl({
           caseId,
           patentId,
           status: nextStatus,
-          comment: comment || undefined,
           exclusionReason: options?.exclusionReason,
         });
         setStatus(nextStatus);
@@ -95,7 +94,7 @@ export function EvaluationControl({
           caseId,
           patentId,
           status,
-          comment: commentDraft || undefined,
+          comment: commentDraft,
           exclusionReason: status === "excluded" ? reasonDraft.trim() || undefined : undefined,
         });
         setComment(commentDraft);
